@@ -46,6 +46,8 @@ def test_run_answers_at_once_and_the_case_fills_in(client: TestClient) -> None:
     # The test client finishes background tasks before returning, so the run is done now.
     case = client.get("/cases/5012").json()
     assert (case["state"], case["verdict"], case["run"]["state"]) == ("ready", "exception", "done")
+    assert started["run"].get("cost") is None  # not known until the run ends
+    assert 0 < case["run"]["cost"] < 0.01  # Haiku and Sonnet tokens at list price
 
 
 def test_a_second_run_while_one_is_going_returns_the_same_run(

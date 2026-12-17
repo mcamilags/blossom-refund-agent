@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from agents.cost import run_cost
 from agents.flow import STALLED, is_stalled
 from db.models import AgentRun, AuditEvent, Decision
 from tools.bank_data import CaseMessage
@@ -142,7 +143,9 @@ def _run(run: AgentRun | None) -> schemas.Run:
     steps = [schemas.RunStep(label=s["label"], state=s["state"]) for s in run.steps]
     if run.status == "running":  # show what's still ahead
         steps += [_waiting(label) for label in PLANNED_STEPS[len(steps) :]]
-    return schemas.Run(state=run.status, steps=steps, error=run.error)
+    spent = run_cost(run.steps) if run.status != "running" else None
+    cost = float(spent) if spent is not None else None
+    return schemas.Run(state=run.status, steps=steps, error=run.error, cost=cost)
 
 
 def _waiting(label: str) -> schemas.RunStep:

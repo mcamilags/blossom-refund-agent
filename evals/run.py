@@ -16,6 +16,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 
+from agents.cost import cost
 from agents.flow import FlowResult, run_flow
 from db.config import get_settings
 from db.models import Conversation, Message
@@ -26,10 +27,6 @@ from sqlalchemy.orm import Session
 from evals.cases import CASES, EvalCase
 
 # US$ per million tokens (input, output), Anthropic API list prices, December 2026.
-PRICES = {
-    "claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
-    "claude-sonnet-5-5": (Decimal("2.00"), Decimal("10.00")),
-}
 REPLY_VERDICTS = {"refund", "exception", "decline"}
 
 
@@ -55,13 +52,6 @@ def score(case: EvalCase, result: FlowResult) -> list[str]:
         if not result.drafts or not all(result.drafts.values()):
             problems.append("missing a reply draft")
     return problems
-
-
-def cost(model_id: str, input_tokens: int, output_tokens: int) -> Decimal | None:
-    price = PRICES.get(model_id)
-    if price is None:
-        return None
-    return (input_tokens * price[0] + output_tokens * price[1]) / 1_000_000
 
 
 def _add_message(session: Session, case: EvalCase, id: int) -> int:

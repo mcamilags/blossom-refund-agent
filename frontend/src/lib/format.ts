@@ -1,5 +1,14 @@
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
+const cents = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumSignificantDigits: 2,
+});
+
+/** A model bill: $0.0047, $0.12. Two significant digits, since it's often under a cent. */
+export const tinyMoney = (n: number) => cents.format(n);
+
 /** $35.00, −$60.00, +$1,400.00 */
 export const money = (n: number, signed = false) =>
   (signed ? (n < 0 ? "−" : "+") : n < 0 ? "−" : "") + usd.format(Math.abs(n));

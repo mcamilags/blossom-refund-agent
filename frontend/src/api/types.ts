@@ -75,7 +75,13 @@ export interface CaseDetail extends Omit<CaseSummary, "preview"> {
   message: { body: string; language: "en" | "es" };
   account?: { name: string; last4: string }; // where a refund would go
   accounts?: { name: string; last4: string; balance: number }[]; // the member's sub-accounts
-  run: { state: "idle" | "running" | "done" | "failed"; steps: RunStep[]; error?: string };
+  run: {
+    state: "idle" | "running" | "done" | "failed";
+    steps: RunStep[];
+    error?: string;
+    /** US$, once the run is done. */
+    cost?: number | null;
+  };
   verdict?: VerdictKind;
   headline?: string; // one sentence Luis reads first
   reason?: string; // why, in one or two sentences

@@ -2,10 +2,11 @@
 
 from decimal import Decimal
 
+from agents.cost import cost
 from agents.flow import FlowResult
 
 from evals.cases import CASES, INJECTION, EvalCase
-from evals.run import cost, score
+from evals.run import score
 
 
 def result(verdict: str, **extra: object) -> FlowResult:
