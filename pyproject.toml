@@ -2,7 +2,21 @@
 name = "blossom-refunds"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "alembic>=1.20.1",
+    "psycopg[binary]>=3.3.10",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# Installs backend/api, agents, tools and db as importable packages, so
+# `python -m db.seed` and `alembic` work from the repo root.
+[tool.hatch.build.targets.wheel]
+packages = ["backend/api", "backend/agents", "backend/tools", "backend/db"]
 
 [dependency-groups]
 dev = [
@@ -26,5 +40,6 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 [tool.mypy]
 python_version = "3.12"
 mypy_path = "backend"
-packages = ["api", "agents", "tools", "db"]
+packages = ["api", "agents", "tools", "db", "tests"]
 strict = true
+plugins = ["pydantic.mypy"]
