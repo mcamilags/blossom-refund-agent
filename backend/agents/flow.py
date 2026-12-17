@@ -213,6 +213,7 @@ async def run_case(
 
 def stall_after() -> timedelta:
     """Longer than any run can take: both LLM steps at their limit, plus room for the database."""
+    # shortcut: a time rule, not a heartbeat; add heartbeats when runs move to a worker queue.
     return timedelta(seconds=2 * get_settings().llm_timeout_s + 60)
 
 
