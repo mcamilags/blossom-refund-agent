@@ -13,10 +13,11 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
+from db.config import get_settings
 from db.models import AgentRun
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -33,6 +34,7 @@ log = logging.getLogger(__name__)
 
 CRASHED = "The check didn't finish. Try again, or reply yourself."
 RESTARTED = "The check stopped when the app restarted. Try again."
+STALLED = "The check stopped before finishing. Try again."
 
 
 @dataclass
@@ -209,12 +211,39 @@ async def run_case(
     return await execute_run(read, app, run, classifier, writer)
 
 
+def stall_after() -> timedelta:
+    """Longer than any run can take: both LLM steps at their limit, plus room for the database."""
+    return timedelta(seconds=2 * get_settings().llm_timeout_s + 60)
+
+
+def is_stalled(run: AgentRun, now: datetime | None = None) -> bool:
+    """A run still "running" past the longest possible check: its task died without a word."""
+    now = now or datetime.now(UTC)
+    return run.status == "running" and run.started_at < now - stall_after()
+
+
+def end_run(run: AgentRun, reason: str) -> None:
+    """Mark a run failed with a plain reason; steps still running are marked failed too."""
+    run.status, run.error, run.finished_at = "failed", reason, datetime.now(UTC)
+    run.steps = [
+        {**step, "state": "failed"} if step["state"] == "running" else step for step in run.steps
+    ]
+
+
 def start_run(app: Session, conversation_id: int) -> tuple[AgentRun, bool]:
     """Create the conversation's running run, or return the one already going.
 
     The database decides (unique index on running runs), so two clicks at the same moment
-    start one run. Returns (run, created).
+    start one run. A stalled run is ended first, so no conversation stays blocked.
+    Returns (run, created).
     """
+    stalled = select(AgentRun).where(
+        AgentRun.conversation_id == conversation_id,
+        AgentRun.status == "running",
+        AgentRun.started_at < datetime.now(UTC) - stall_after(),
+    )
+    for old in app.scalars(stalled):
+        end_run(old, STALLED)
     run = AgentRun(conversation_id=conversation_id, status="running", steps=[])
     app.add(run)
     try:
@@ -232,11 +261,7 @@ def fail_stale_runs(app: Session) -> int:
     """At start-up, end runs a restart cut short, so they don't block their conversation."""
     stale = app.scalars(select(AgentRun).where(AgentRun.status == "running")).all()
     for run in stale:
-        run.status, run.error, run.finished_at = "failed", RESTARTED, datetime.now(UTC)
-        run.steps = [
-            {**step, "state": "failed"} if step["state"] == "running" else step
-            for step in run.steps
-        ]
+        end_run(run, RESTARTED)
     app.commit()
     return len(stale)
 

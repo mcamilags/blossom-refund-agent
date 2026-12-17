@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from agents.flow import STALLED, is_stalled
 from db.models import AgentRun, AuditEvent, Decision
 from tools.bank_data import CaseMessage
 
@@ -69,9 +70,9 @@ def case_state(case: CaseRecord) -> schemas.CaseState:
         return "done"
     if case.run is None:
         return "new"
-    if case.run.status == "running":
+    if case.run.status == "running" and not is_stalled(case.run):
         return "running"
-    if case.run.status == "failed" or not case.run.result:
+    if case.run.status != "done" or not case.run.result:
         return "manual"  # the run crashed: Luis gets the case with run.error
     state: schemas.CaseState = case.run.result["state"]
     return state
@@ -135,6 +136,9 @@ def _result(case: CaseRecord) -> dict[str, Any]:
 def _run(run: AgentRun | None) -> schemas.Run:
     if run is None:
         return schemas.Run(state="idle", steps=[_waiting(label) for label in PLANNED_STEPS])
+    if is_stalled(run):  # its task died; show it as failed so Luis can try again
+        steps = [schemas.RunStep(label=s["label"], state="failed") for s in run.steps]
+        return schemas.Run(state="failed", steps=steps, error=STALLED)
     steps = [schemas.RunStep(label=s["label"], state=s["state"]) for s in run.steps]
     if run.status == "running":  # show what's still ahead
         steps += [_waiting(label) for label in PLANNED_STEPS[len(steps) :]]

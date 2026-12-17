@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
 from api import cases, decisions
@@ -25,6 +26,7 @@ from api.ratelimit import RateLimit
 log = logging.getLogger(__name__)
 
 CRASH = "Something went wrong on our side. Try again in a moment."
+BUSY = "We're busy right now. Try again in a moment."
 # Messages for the errors FastAPI raises itself, with its English default detail.
 DEFAULTS = {
     404: "We couldn't find that.",
@@ -52,10 +54,15 @@ def create_app(requests_per_minute: int | None = None) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request: Request, error: RequestValidationError) -> JSONResponse:
         first = error.errors()[0]
-        field = ".".join(
-            str(part) for part in first["loc"] if part not in ("body", "header", "path", "query")
-        )
+        # Skip the location's kind and any number: in a JSON error it's a character position.
+        skip = ("body", "header", "path", "query")
+        field = ".".join(str(p) for p in first["loc"] if p not in skip and not isinstance(p, int))
         return JSONResponse({"error": f"Check {field or 'the request'}: {first['msg']}."}, 422)
+
+    @app.exception_handler(PoolTimeout)
+    async def busy(request: Request, error: PoolTimeout) -> JSONResponse:
+        log.warning("No free database connection on %s %s", request.method, request.url.path)
+        return JSONResponse({"error": BUSY}, 503, headers={"Retry-After": "5"})
 
     @app.exception_handler(Exception)
     async def crash(request: Request, error: Exception) -> JSONResponse:

@@ -6,7 +6,7 @@ from typing import Annotated
 
 from agents.llm import StructuredAgent
 from db.session import agent_session, app_engine
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Path
 from sqlalchemy.orm import Session
 
 
@@ -22,6 +22,8 @@ def read_db() -> Iterator[Session]:
         yield session
 
 
+# A conversation id as Postgres stores it (integer): anything else is bad input, never a crash.
+CaseId = Annotated[int, Path(ge=1, le=2_147_483_647)]
 AppDb = Annotated[Session, Depends(app_db)]
 ReadDb = Annotated[Session, Depends(read_db)]
 

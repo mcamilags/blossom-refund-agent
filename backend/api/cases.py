@@ -1,8 +1,9 @@
 """GET /cases and GET /cases/{id}: the queue and one case with its evidence."""
 
+import logging
 import uuid
 
-from agents.flow import execute_run, start_run
+from agents.flow import CRASHED, end_run, execute_run, start_run
 from agents.llm import StructuredAgent
 from db.models import AgentRun, AuditEvent, Conversation, Decision, MemberProfile
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
@@ -11,10 +12,11 @@ from sqlalchemy.orm import Session
 from tools.bank_data import latest_member_message
 
 from api import schemas
-from api.deps import Agents, AppDb, app_db, open_session, read_db
+from api.deps import Agents, AppDb, CaseId, app_db, open_session, read_db
 from api.present import STAFF, CaseRecord, detail, summary
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 NOT_FOUND = "This case doesn't exist."
 ALREADY_DECIDED = "This case is already decided."
@@ -32,7 +34,7 @@ def list_cases(db: AppDb) -> list[schemas.CaseSummary]:
 
 
 @router.get("/cases/{id}", response_model=schemas.CaseDetail, response_model_exclude_none=True)
-def get_case(id: int, db: AppDb) -> schemas.CaseDetail:
+def get_case(id: CaseId, db: AppDb) -> schemas.CaseDetail:
     return detail(load_case(db, id))
 
 
@@ -43,7 +45,7 @@ def get_case(id: int, db: AppDb) -> schemas.CaseDetail:
     response_model_exclude_none=True,
 )
 def run_case(
-    id: int, db: AppDb, agents: Agents, request: Request, background: BackgroundTasks
+    id: CaseId, db: AppDb, agents: Agents, request: Request, background: BackgroundTasks
 ) -> schemas.CaseDetail:
     """Start the agent and answer at once; the screen polls GET /cases/{id} while it runs."""
     if load_case(db, id).decision is not None:
@@ -66,6 +68,26 @@ async def _run_in_background(
 
     The flow only gets the read-only session; the app's session saves the run and the audit.
     """
+    try:
+        await _execute(app, run_id, classifier, writer)
+    except Exception as error:  # e.g. no free connection: end the run instead of leaving it
+        log.exception("Background run failed to execute: %s", type(error).__name__)
+        try:
+            with open_session(app, app_db) as db:
+                run = db.get_one(AgentRun, run_id)
+                if run.status == "running":
+                    end_run(run, CRASHED)
+                    db.commit()
+        except Exception:
+            log.exception("Couldn't mark run %s as failed; it ends as stalled", run_id)
+
+
+async def _execute(
+    app: FastAPI,
+    run_id: uuid.UUID,
+    classifier: StructuredAgent | None,
+    writer: StructuredAgent | None,
+) -> None:
     with open_session(app, read_db) as read, open_session(app, app_db) as db:
         run = await execute_run(read, db, db.get_one(AgentRun, run_id), classifier, writer)
         details = {"status": run.status, "verdict": run.verdict}
