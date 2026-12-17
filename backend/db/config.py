@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     # Attempts per LLM call, the first one included; waits grow between them (exponential backoff).
     llm_max_attempts: int = 3
 
+    # Jev (TypeSafe), a fast second look at the message. Empty key: the flow runs without it.
+    typesafe_api_key: SecretStr = SecretStr("")
+    # shortcut: the moving alias, pin a build (e.g. jev-1.13.0) once the evals have run on it.
+    jev_model_id: str = "jev-latest"
+    # Jev answers in 70-500 ms; past this the classifier decides alone.
+    jev_timeout_s: float = 3
+
     @property
     def classifier_model_id(self) -> str:
         if self.llm_provider == "bedrock":
