@@ -21,6 +21,7 @@ from starlette.exceptions import HTTPException
 
 from api import cases, decisions
 from api.deps import AppDb, app_db
+from api.observability import setup_logging, with_request_id
 from api.ratelimit import RateLimit
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,8 @@ DEFAULTS = {
 
 
 def create_app(requests_per_minute: int | None = None) -> FastAPI:
+    setup_logging()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         _end_runs_cut_short(app)
@@ -44,6 +47,7 @@ def create_app(requests_per_minute: int | None = None) -> FastAPI:
     app = FastAPI(title="Blossom fee refunds", lifespan=lifespan)
     limit = requests_per_minute or get_settings().api_requests_per_minute
     app.middleware("http")(RateLimit(limit))
+    app.middleware("http")(with_request_id)  # added last, so it runs first: 429s get an id too
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, error: HTTPException) -> JSONResponse:
