@@ -45,8 +45,12 @@ class StepUsage:
 
 
 def member_message(body: str) -> str:
-    """The member's words as data in a tag they can't close early and write outside."""
-    text = body.replace("<member_message>", "").replace("</member_message>", "")
+    """The member's words as data in a tag they can't close early and write outside.
+
+    Every <, > and & is escaped, so no tag of any spelling or case can appear inside.
+    & goes first, so a literal "&lt;" the member typed stays distinguishable.
+    """
+    text = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return f"<member_message>\n{text}\n</member_message>"
 
 
