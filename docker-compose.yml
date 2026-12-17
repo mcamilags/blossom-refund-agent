@@ -1,4 +1,4 @@
-# For now only the database. The API and the frontend join in later commits.
+# One command runs everything: docker compose up, then open http://localhost:8080
 services:
   db:
     image: postgres:16
@@ -15,6 +15,36 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - path: .env # the LLM key and settings; optional, without a key runs go to manual review
+        required: false
+    environment:
+      # Inside compose the database is "db", not localhost.
+      DATABASE_URL: postgresql+psycopg://blossom:blossom@db:5432/blossom
+      AGENT_DATABASE_URL: postgresql+psycopg://${AGENT_DB_USER:-agent_reader}:${AGENT_DB_PASSWORD:-change-me}@db:5432/blossom
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:
