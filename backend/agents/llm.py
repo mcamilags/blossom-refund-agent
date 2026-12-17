@@ -59,30 +59,47 @@ def member_message(body: str) -> str:
 CONNECT_TIMEOUT_S = 3.0
 # Seconds botocore may add to a wait when Bedrock sends a retry-after header.
 _RETRY_AFTER_EXTRA_S = 5
+# Longest wait between two Anthropic attempts, retry-after included (see _CappedWaitAnthropic).
+ANTHROPIC_MAX_WAIT_S = 5.0
 
 
-def backoff_budget_s(attempts: int) -> float:
-    """The longest botocore "standard" mode can wait between attempts.
+def backoff_budget_s(attempts: int, provider: str) -> float:
+    """The longest the SDK client can wait between attempts, in total.
 
-    Before retry i+1 it waits rand(0, 1) * min(2**i, 20) seconds (throttling scale), plus up to
-    5 seconds if Bedrock asks for it. We budget the maximum of each wait.
+    Bedrock (botocore "standard"): before retry i+1 it waits rand(0, 1) * min(2**i, 20) seconds,
+    plus up to 5 if Bedrock asks for it. Anthropic SDK: it waits min(0.5 * 2**i, 8) seconds minus
+    jitter, or what retry-after asks; we cap every wait at ANTHROPIC_MAX_WAIT_S.
+    We budget the maximum of each wait.
     """
-    return sum(min(2**i, 20) + _RETRY_AFTER_EXTRA_S for i in range(attempts - 1))
+    if provider == "bedrock":
+        return sum(min(2**i, 20) + _RETRY_AFTER_EXTRA_S for i in range(attempts - 1))
+    return (attempts - 1) * ANTHROPIC_MAX_WAIT_S
 
 
-def read_timeout_s(total_s: float, attempts: int) -> float:
+def read_timeout_s(total_s: float, attempts: int, provider: str) -> float:
     """Per-attempt read timeout so every attempt and wait fits in total_s.
 
     attempts * (connect + read) + backoff <= total. With streaming, read is the longest silence
     allowed between chunks; the total is enforced on top by asyncio.wait_for in ask().
     """
-    read = (total_s - backoff_budget_s(attempts)) / attempts - CONNECT_TIMEOUT_S
+    read = (total_s - backoff_budget_s(attempts, provider)) / attempts - CONNECT_TIMEOUT_S
     if read < 5:
         raise ValueError(
             f"LLM_TIMEOUT_S={total_s} is too short for LLM_MAX_ATTEMPTS={attempts}: "
             f"each attempt would get {read:.1f}s to answer."
         )
     return read
+
+
+class _CappedWaitAnthropic(anthropic.AsyncAnthropic):
+    """The SDK sleeps as long as retry-after asks, even minutes: past the step's time limit.
+
+    Capping each wait keeps every retry inside the budget. If the API is still busy after the
+    last attempt, the error reaches ask() and Luis reads "busy", not "took too long".
+    """
+
+    def _calculate_retry_timeout(self, *args: Any, **kwargs: Any) -> float:
+        return min(super()._calculate_retry_timeout(*args, **kwargs), ANTHROPIC_MAX_WAIT_S)
 
 
 def make_agent(model_id: str, system_prompt: str, max_tokens: int) -> Agent:
@@ -105,8 +122,14 @@ def make_agent(model_id: str, system_prompt: str, max_tokens: int) -> Agent:
 
 
 def _anthropic_model(settings: Settings, model_id: str, max_tokens: int) -> AnthropicModel:
-    client = anthropic.AsyncAnthropic(
+    attempts = settings.llm_max_attempts
+    client = _CappedWaitAnthropic(
         api_key=settings.anthropic_api_key.get_secret_value() or None,
+        timeout=anthropic.Timeout(
+            read_timeout_s(settings.llm_timeout_s, attempts, "anthropic"),
+            connect=CONNECT_TIMEOUT_S,
+        ),
+        max_retries=attempts - 1,  # the SDK counts retries; LLM_MAX_ATTEMPTS counts the first try
     )
     return AnthropicModel(
         client=client,
@@ -126,7 +149,7 @@ def _bedrock_model(settings: Settings, model_id: str, max_tokens: int) -> Bedroc
         max_tokens=max_tokens,
         boto_client_config=BotocoreConfig(
             connect_timeout=CONNECT_TIMEOUT_S,
-            read_timeout=read_timeout_s(settings.llm_timeout_s, attempts),
+            read_timeout=read_timeout_s(settings.llm_timeout_s, attempts, "bedrock"),
             # "standard" retries throttling and server errors with exponential backoff.
             # total_max_attempts counts the first try; botocore's max_attempts would not.
             retries={"total_max_attempts": attempts, "mode": "standard"},
