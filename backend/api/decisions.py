@@ -23,6 +23,7 @@ router = APIRouter()
 
 KEYS_DIFFER = "The request's two idempotency keys don't match."
 KEY_REUSED = "This request was already used for another case."
+KEY_CHANGED = "This request was already sent with different details."
 STILL_RUNNING = "The check is still running. Wait for it to finish."
 NO_FEE = "There's no fee to refund in this case. Send a reply without a refund."
 NOT_ELIGIBLE = "This fee doesn't qualify for a refund. Send a reply without a refund."
@@ -49,8 +50,7 @@ def decide(
 
     same = _by_key(db, idempotency_key)
     if same is not None:  # a repeat: answer with the first decision, change nothing
-        if same.conversation_id != id:
-            raise HTTPException(409, KEY_REUSED)
+        _check_repeat(same, id, body)
         return detail(case)
     if case.decision is not None:
         raise HTTPException(409, ALREADY_DECIDED)
@@ -86,7 +86,7 @@ def decide(
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        return _lost_race(db, id, idempotency_key, error)
+        return _lost_race(db, id, body, error)
     return detail(load_case(db, id))
 
 
@@ -115,11 +115,22 @@ def _refund_to_make(case: CaseRecord, action: str) -> dict[str, Any] | None:
     }
 
 
-def _lost_race(db: Session, id: int, key: str, error: IntegrityError) -> schemas.CaseDetail:
+def _check_repeat(same: Decision, id: int, body: schemas.DecisionInput) -> None:
+    """A retry repeats the request exactly. Anything else under the same key is refused."""
+    if same.conversation_id != id:
+        raise HTTPException(409, KEY_REUSED)
+    if (same.action, same.reply) != (body.action, body.reply):
+        raise HTTPException(409, KEY_CHANGED)
+
+
+def _lost_race(
+    db: Session, id: int, body: schemas.DecisionInput, error: IntegrityError
+) -> schemas.CaseDetail:
     """Another request saved first (same click twice, two tabs). Answer like a repeat would."""
-    same = _by_key(db, key)
-    if same is not None and same.conversation_id == id:
+    same = _by_key(db, body.idempotency_key)
+    if same is not None:
+        _check_repeat(same, id, body)
         return detail(load_case(db, id))
     if "fee_transaction_id" in str(error.orig):
         raise HTTPException(409, FEE_REFUNDED) from error
-    raise HTTPException(409, ALREADY_DECIDED if same is None else KEY_REUSED) from error
+    raise HTTPException(409, ALREADY_DECIDED) from error

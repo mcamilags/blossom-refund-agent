@@ -206,3 +206,17 @@ def test_classifier_said_not_a_refund_so_approve_is_refused(client: TestClient) 
     response = decide(client, case=5010, key="key-5010-001")
     assert response.status_code == 409
     assert response.json()["error"].startswith("There's no fee to refund")
+
+
+@pytest.mark.parametrize("change", [{"reply": "Hi, a different reply."}, {"action": "reject"}])
+def test_the_same_key_with_different_details_is_refused(
+    client: TestClient, app_db: Engine, change: dict[str, Any]
+) -> None:
+    """A retry repeats the request exactly; the same key with new content is a client bug."""
+    client.post("/cases/5012/run")
+    assert decide(client).status_code == 200
+    response = decide(client, **change)
+    assert response.status_code == 409
+    assert response.json() == {"error": "This request was already sent with different details."}
+    decisions, refunds, _ = rows(app_db)
+    assert (len(decisions), len(refunds), decisions[0].reply) == (1, 1, REPLY)
