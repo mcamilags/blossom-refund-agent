@@ -1,4 +1,4 @@
-"""One place for every LLM call: Bedrock settings, timeouts, retries and failures.
+"""One place for every LLM call: provider settings, timeouts, retries and failures.
 
 Each step builds a fresh Strands Agent with no tools, so the model can only answer: it can't
 read data or move money. Any failure becomes an LLMStepError whose reason is written for Luis;
@@ -10,11 +10,13 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+import anthropic
 from botocore.config import Config as BotocoreConfig
-from db.config import get_settings
+from db.config import Settings, get_settings
 from pydantic import BaseModel
 from strands import Agent
-from strands.models import BedrockModel
+from strands.models import BedrockModel, ModelCapabilities, ModelInfo
+from strands.models.anthropic import AnthropicModel
 from strands.types.exceptions import ModelThrottledException, StructuredOutputException
 
 log = logging.getLogger(__name__)
@@ -84,10 +86,41 @@ def read_timeout_s(total_s: float, attempts: int) -> float:
 
 
 def make_agent(model_id: str, system_prompt: str, max_tokens: int) -> Agent:
-    """A tool-less agent on Bedrock with timeouts and backed-off retries on every call."""
+    """A tool-less agent on the configured provider, with timeouts and backed-off retries."""
     settings = get_settings()
+    model = (
+        _bedrock_model(settings, model_id, max_tokens)
+        if settings.llm_provider == "bedrock"
+        else _anthropic_model(settings, model_id, max_tokens)
+    )
+    # retry_strategy=None: the SDK client is the only retry layer. Strands would otherwise retry
+    # up to 6 more times per failed call, waiting 4 to 240 seconds.
+    return Agent(
+        model=model,
+        system_prompt=system_prompt,
+        tools=[],
+        callback_handler=None,
+        retry_strategy=None,
+    )
+
+
+def _anthropic_model(settings: Settings, model_id: str, max_tokens: int) -> AnthropicModel:
+    client = anthropic.AsyncAnthropic(
+        api_key=settings.anthropic_api_key.get_secret_value() or None,
+    )
+    return AnthropicModel(
+        client=client,
+        model_id=model_id,
+        max_tokens=max_tokens,
+        # Haiku 5.5 and Sonnet 5.5 reject a forced tool_choice with a 400. Saying so up front makes
+        # Strands use the API's native structured output for any model ID set in .env.
+        model_info=ModelInfo(capabilities=ModelCapabilities(forced_tool_choice=False)),
+    )
+
+
+def _bedrock_model(settings: Settings, model_id: str, max_tokens: int) -> BedrockModel:
     attempts = settings.llm_max_attempts
-    model = BedrockModel(
+    return BedrockModel(
         model_id=model_id,
         region_name=settings.aws_region,
         max_tokens=max_tokens,
@@ -98,15 +131,6 @@ def make_agent(model_id: str, system_prompt: str, max_tokens: int) -> Agent:
             # total_max_attempts counts the first try; botocore's max_attempts would not.
             retries={"total_max_attempts": attempts, "mode": "standard"},
         ),
-    )
-    # retry_strategy=None: botocore is the only retry layer. Strands would otherwise retry
-    # up to 6 more times per botocore failure, waiting 4 to 240 seconds.
-    return Agent(
-        model=model,
-        system_prompt=system_prompt,
-        tools=[],
-        callback_handler=None,
-        retry_strategy=None,
     )
 
 

@@ -18,7 +18,7 @@ def test_classify_returns_the_answer_and_the_tokens() -> None:
     answer, usage = asyncio.run(classify("Can you refund this fee?", FakeAgent(ANSWER)))
     assert answer == ANSWER
     assert (usage.input_tokens, usage.output_tokens, usage.latency_ms) == (120, 30, 400)
-    assert usage.model_id == Settings().bedrock_classifier_model_id
+    assert usage.model_id == Settings().classifier_model_id
 
 
 @pytest.mark.parametrize(

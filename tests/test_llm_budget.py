@@ -1,6 +1,7 @@
 """Timeouts and retries of every Bedrock call fit inside the step's total time limit."""
 
 import pytest
+from agents import llm
 from agents.llm import CONNECT_TIMEOUT_S, backoff_budget_s, make_agent, read_timeout_s
 from db.config import Settings
 
@@ -23,7 +24,8 @@ def test_a_budget_too_small_for_its_retries_is_refused() -> None:
         read_timeout_s(20, 3)
 
 
-def test_the_bedrock_client_uses_the_budget() -> None:
+def test_the_bedrock_client_uses_the_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(llm, "get_settings", lambda: Settings(llm_provider="bedrock"))
     agent = make_agent("us.anthropic.claude-haiku-5-5", "system", max_tokens=16)
     config = agent.model.client.meta.config  # type: ignore[attr-defined]
     assert config.connect_timeout == CONNECT_TIMEOUT_S

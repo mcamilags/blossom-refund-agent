@@ -37,6 +37,6 @@ async def classify(
     body: str, agent: StructuredAgent | None = None
 ) -> tuple[Classification, StepUsage]:
     """Classify one member message. Raises LLMStepError if the model fails or times out."""
-    model_id = get_settings().bedrock_classifier_model_id
+    model_id = get_settings().classifier_model_id
     agent = agent or make_agent(model_id, SYSTEM_PROMPT, max_tokens=2048)
     return await ask(agent, model_id, member_message(body), Classification)

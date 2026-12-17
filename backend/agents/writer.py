@@ -108,7 +108,7 @@ async def write(
     case: WriterInput, agent: StructuredAgent | None = None
 ) -> tuple[Drafts, StepUsage]:
     """Draft both replies. Raises LLMStepError if the model fails or quotes a rule we don't have."""
-    model_id = get_settings().bedrock_writer_model_id
+    model_id = get_settings().writer_model_id
     agent = agent or make_agent(model_id, SYSTEM_PROMPT, max_tokens=4096)
     draft, usage = await ask(agent, model_id, build_prompt(case), Draft)
     rule = find_rule(draft.policy_quote)
