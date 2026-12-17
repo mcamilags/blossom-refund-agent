@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     bedrock_classifier_model_id: str = "us.anthropic.claude-haiku-5-5"
     bedrock_writer_model_id: str = "us.anthropic.claude-sonnet-5-5"
     # Each LLM step gives up after this many seconds, retries included, and goes to manual review.
-    llm_timeout_s: float = 45
+    llm_timeout_s: float = 60
     # Attempts per Bedrock call; botocore waits longer between each one (exponential backoff).
     llm_max_attempts: int = 3
 

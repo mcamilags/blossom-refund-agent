@@ -54,21 +54,60 @@ def member_message(body: str) -> str:
     return f"<member_message>\n{text}\n</member_message>"
 
 
+CONNECT_TIMEOUT_S = 3.0
+# Seconds botocore may add to a wait when Bedrock sends a retry-after header.
+_RETRY_AFTER_EXTRA_S = 5
+
+
+def backoff_budget_s(attempts: int) -> float:
+    """The longest botocore "standard" mode can wait between attempts.
+
+    Before retry i+1 it waits rand(0, 1) * min(2**i, 20) seconds (throttling scale), plus up to
+    5 seconds if Bedrock asks for it. We budget the maximum of each wait.
+    """
+    return sum(min(2**i, 20) + _RETRY_AFTER_EXTRA_S for i in range(attempts - 1))
+
+
+def read_timeout_s(total_s: float, attempts: int) -> float:
+    """Per-attempt read timeout so every attempt and wait fits in total_s.
+
+    attempts * (connect + read) + backoff <= total. With streaming, read is the longest silence
+    allowed between chunks; the total is enforced on top by asyncio.wait_for in ask().
+    """
+    read = (total_s - backoff_budget_s(attempts)) / attempts - CONNECT_TIMEOUT_S
+    if read < 5:
+        raise ValueError(
+            f"LLM_TIMEOUT_S={total_s} is too short for LLM_MAX_ATTEMPTS={attempts}: "
+            f"each attempt would get {read:.1f}s to answer."
+        )
+    return read
+
+
 def make_agent(model_id: str, system_prompt: str, max_tokens: int) -> Agent:
     """A tool-less agent on Bedrock with timeouts and backed-off retries on every call."""
     settings = get_settings()
+    attempts = settings.llm_max_attempts
     model = BedrockModel(
         model_id=model_id,
         region_name=settings.aws_region,
         max_tokens=max_tokens,
         boto_client_config=BotocoreConfig(
-            connect_timeout=5,
-            read_timeout=settings.llm_timeout_s,
+            connect_timeout=CONNECT_TIMEOUT_S,
+            read_timeout=read_timeout_s(settings.llm_timeout_s, attempts),
             # "standard" retries throttling and server errors with exponential backoff.
-            retries={"max_attempts": settings.llm_max_attempts, "mode": "standard"},
+            # total_max_attempts counts the first try; botocore's max_attempts would not.
+            retries={"total_max_attempts": attempts, "mode": "standard"},
         ),
     )
-    return Agent(model=model, system_prompt=system_prompt, tools=[], callback_handler=None)
+    # retry_strategy=None: botocore is the only retry layer. Strands would otherwise retry
+    # up to 6 more times per botocore failure, waiting 4 to 240 seconds.
+    return Agent(
+        model=model,
+        system_prompt=system_prompt,
+        tools=[],
+        callback_handler=None,
+        retry_strategy=None,
+    )
 
 
 async def ask[Output: BaseModel](
