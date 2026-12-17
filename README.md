@@ -82,6 +82,10 @@ Bedrock:   3 × (3 + 12.67) + (6 + 7) = 60 s   (botocore backoff plus its retry-
 
 The read timeout is computed from `LLM_TIMEOUT_S` and `LLM_MAX_ATTEMPTS`. A limit too short for the attempts is rejected with an error that names `LLM_TIMEOUT_S`.
 
+## Design
+
+The system design (AWS and local) and the agent flow, with every handoff to Luis, are in [docs/architecture.md](docs/architecture.md).
+
 ## Repository
 
 | Folder | What's inside |
