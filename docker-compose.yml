@@ -45,6 +45,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
+        restart: true # nginx keeps the API's address from its start: restart it with the API
 
 volumes:
   pgdata:
