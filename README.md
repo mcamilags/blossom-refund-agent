@@ -7,8 +7,19 @@ An agent that investigates a member's fee refund request and prepares everything
 ## Run it
 
 ```bash
+cp .env.example .env    # then put your ANTHROPIC_API_KEY in .env
 docker compose up
 ```
+
+Open http://localhost:8080. On the first start the API creates the tables and loads the sample cases. Your data stays in a Docker volume and survives restarts.
+
+| Service | What it does |
+|---|---|
+| `db` | Postgres 16 |
+| `api` | Runs the migrations and the seed (both are safe to repeat), then FastAPI. It's only reachable through `web`. |
+| `web` | nginx serves the built page and passes `/api` to the API |
+
+Without a key the app still runs, and every check goes to manual review with the reason: "The assistant isn't available right now." `.env` is never copied into an image.
 
 ## Database
 

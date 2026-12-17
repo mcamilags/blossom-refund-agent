@@ -1,0 +1,13 @@
+# Keep secrets and local builds out of every image.
+.env
+.git
+.venv
+**/__pycache__
+**/node_modules
+frontend/dist
+.mypy_cache
+.ruff_cache
+.pytest_cache
+*.pdf
+**/*.tsbuildinfo
+**/.env
