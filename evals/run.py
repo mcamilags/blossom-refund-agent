@@ -25,6 +25,7 @@ from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
 from evals.cases import CASES, EvalCase
+from evals.feedback import feedback_cases
 
 # US$ per million tokens (input, output), Anthropic API list prices, December 2026.
 REPLY_VERDICTS = {"refund", "exception", "decline"}
@@ -74,7 +75,8 @@ async def run_all() -> list[Outcome]:
         transaction = conn.begin()
         session = Session(bind=conn)
         try:
-            for number, case in enumerate(CASES):
+            # Luis's edits and rejections join the written cases (evals/feedback.py).
+            for number, case in enumerate(CASES + feedback_cases(session)):
                 id = case.conversation_id or _add_message(session, case, 900_000 + number)
                 result = await run_flow(session, id)
                 outcomes.append(Outcome(case, result, score(case, result)))

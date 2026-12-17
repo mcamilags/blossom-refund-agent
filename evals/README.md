@@ -14,6 +14,13 @@ A case passes when:
 
 New messages are inserted in a transaction that is rolled back, so the database is left as it was. The script exits 1 if any case fails. The cases are in [`cases.py`](cases.py), and the scoring is tested in `tests/evals/test_evals.py`.
 
+## Feedback loop: Luis's corrections become cases
+
+Every draft Luis edits, or sends without the refund the agent suggested, joins the suite on the next run (`evals/feedback.py`). Nothing is copied: the cases are read from `app.decisions` when the evals start, and keep only the conversation and the verdict his call implies.
+
+- He refused a refund the rules suggested: the case expects `decline`. It stays red until someone looks at the rule.
+- He edited the reply, or rejected an exception or a decline: the case expects the same verdict, so it can't drift.
+
 ## Model per step: what it saves
 
 Same 14 cases, run twice on December 17, 2026, with prices from the Anthropic API list:
