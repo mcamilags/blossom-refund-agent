@@ -23,7 +23,8 @@ def test_classify_returns_the_answer_and_the_tokens() -> None:
 def test_latency_is_the_time_luis_waits_on_any_provider() -> None:
     """Strands fills latencyMs from Bedrock only; on the Anthropic API it stays 0."""
     _, usage = asyncio.run(classify("Refund please", FakeAgent(ANSWER, delay=0.05)))
-    assert 50 <= usage.latency_ms < 400  # the clock, not the fake's 400 ms metric
+    # Our clock, not the fake's 400 ms metric. Windows timers can wake a few ms early.
+    assert 30 <= usage.latency_ms < 400
     assert usage.model_id == Settings().classifier_model_id
 
 

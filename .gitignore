@@ -15,3 +15,8 @@ frontend/dist/
 *.local
 .DS_Store
 *.tsbuildinfo
+
+# Editor, agent and brief files that stay on each machine
+.vscode/
+.claude/
+*.pdf

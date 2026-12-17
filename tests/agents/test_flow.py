@@ -16,14 +16,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from strands.types.exceptions import ModelThrottledException
 
-from tests.fakes import FakeAgent
-
-REFUND_EN = Classification(request="fee_refund", language="en", injection=False, confident=True)
-DRAFT = Draft(
-    policy_quote="Members in good standing can get up to 2 fee refunds a year.",
-    approve="Hi, we've refunded the $35 fee to your Everyday Checking.",
-    reject="Hi, we can't refund this fee because you've used your 2 refunds this year.",
-)
+from tests.fakes import DRAFT, REFUND_EN, FakeAgent
 
 
 @pytest.fixture
