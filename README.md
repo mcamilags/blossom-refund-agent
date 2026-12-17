@@ -82,6 +82,14 @@ Bedrock:   3 × (3 + 12.67) + (6 + 7) = 60 s   (botocore backoff plus its retry-
 
 The read timeout is computed from `LLM_TIMEOUT_S` and `LLM_MAX_ATTEMPTS`. A limit too short for the attempts is rejected with an error that names `LLM_TIMEOUT_S`.
 
+## Evals
+
+```bash
+uv run python -m evals.run
+```
+
+14 cases run through the real model: the refund verdicts, Spanish, injection attempts, messages that aren't refunds and a missing fee. The latest run passed **14/14**. Having Haiku classify instead of Sonnet costs **41% less** per run, with the same pass rate. Details are in [evals/README.md](evals/README.md).
+
 ## Repository
 
 | Folder | What's inside |
