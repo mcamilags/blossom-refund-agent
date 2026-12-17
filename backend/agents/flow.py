@@ -9,6 +9,7 @@ app's own user, after every step, so the screen can show progress live and the a
 database user stays read-only.
 """
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -26,6 +27,7 @@ from tools.bank_data import Posting, SubAccountInfo, latest_member_message
 
 from agents.classifier import classify
 from agents.investigate import investigate
+from agents.jev import combine, second_look
 from agents.llm import LLMStepError, StepUsage, StructuredAgent
 from agents.rules import Check
 from agents.writer import WriterInput, write
@@ -122,13 +124,18 @@ async def run_flow(
         return _manual(steps, "Needs your review", "There's no message from the member yet.")
 
     # 1. Classify (Haiku): what is this, which language, is it trying to steer us?
+    # Jev takes a second look at the same words in parallel, so it adds no wait.
     step = progress.begin("Reading the message")
     try:
-        kind, usage = await classify(message.body, classifier, subject=message.subject)
+        (kind, usage), look = await asyncio.gather(
+            classify(message.body, classifier, subject=message.subject),
+            second_look(message.body, message.subject),
+        )
     except LLMStepError as error:
         progress.failed(step)
         return _manual(steps, "Needs your review", error.reason, error=error.reason)
     progress.done(step, usage)
+    kind = combine(kind, look)
     language = kind.language
 
     if kind.injection:

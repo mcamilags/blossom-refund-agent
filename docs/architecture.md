@@ -197,8 +197,11 @@ flowchart TD
     A["run_flow(read_session, conversation_id)"] --> B{"latest_member_message()"}
     B -- "None" --> M
     B -- "CaseMessage" --> C["classify() · Haiku 5.5<br/>input: subject + escaped message<br/>output: Classification (Pydantic)"]
+    B -- "same words, in parallel" --> J["second_look() · Jev (TypeSafe)<br/>noul: steering? · choice: request + confidence<br/>3 s, 1 retry · no key or failure → None"]
     C -- "LLMStepError" --> M
-    C --> CG{"injection? confident?<br/>request?"}
+    C --> JC["combine(): either flags injection;<br/>Jev ≥ 80% sure and disagrees → not confident"]
+    J --> JC
+    JC --> CG{"injection? confident?<br/>request?"}
     CG -- "injection or not confident" --> M
     CG -- "request = other" --> N["FlowResult · not_refund"]
     CG -- "request = fee_refund" --> D["investigate() · Python as agent_reader<br/>fees_between(msg_date − 7 d, msg_date)<br/>day_activity() in posting_ref order<br/>fee_refunds_between(12 months)<br/>member_sub_accounts()"]
@@ -227,6 +230,7 @@ flowchart TD
 | Step | Executor | Inputs | Output contract | Limits | On failure |
 |---|---|---|---|---|---|
 | Classify | Claude Haiku 5.5 through Strands, no tools | Subject + latest member message, with `<`, `>` and `&` escaped inside `<member_message>` | `Classification`: `request`, `language`, `injection`, `confident` | `max_tokens` 2048, `LLM_TIMEOUT_S` 60 s for the whole step, `LLM_MAX_ATTEMPTS` 3 with capped exponential backoff | `manual`, reason shown |
+| Second look | Jev (TypeSafe System One) via `typesafe-sdk`, in parallel with Classify | The same subject and message | A noul (`steering`) and a choice (`request`, with `confidence`), merged by `combine()` | `JEV_TIMEOUT_S` 3 s, one retry | None: Classify decides alone |
 | Investigate | Python (`agents/investigate.py`, `tools/bank_data.py`) as `agent_reader` | `member_id`, message date | Frozen dataclasses: `Posting`, `SubAccountInfo` | `statement_timeout` 5 s per query | 0 or 2+ fees → `manual` |
 | Decide | Python (`agents/rules.py`), unit tested | Fee, the day's postings, refunds, balances | `Verdict` + `Check[]` | Pure, deterministic | — |
 | Write | Claude Sonnet 5.5 through Strands, no tools | `case_facts` JSON (verdict, amount, date, account), message for tone only | `Draft`: `approve`, `reject`, `policy_quote` | `max_tokens` 4096, same timeout and retries | Guard fails → `manual`, evidence kept |

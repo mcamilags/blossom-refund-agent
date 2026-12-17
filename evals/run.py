@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from agents.flow import FlowResult, run_flow
+from db.config import get_settings
 from db.models import Conversation, Message
 from db.session import app_engine
 from sqlalchemy import insert
@@ -103,6 +104,9 @@ def report(outcomes: list[Outcome]) -> None:
 
     passed = sum(not o.problems for o in outcomes)
     print(f"\nPass rate: {passed}/{len(outcomes)} ({passed / len(outcomes):.0%})")
+    has_key = get_settings().typesafe_api_key.get_secret_value()
+    jev = "on" if has_key else "off (no TYPESAFE_API_KEY)"
+    print(f"Jev second look: {jev}")
 
     tokens: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0])
     for outcome in outcomes:

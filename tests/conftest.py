@@ -86,3 +86,13 @@ def seeded(app_db: Engine) -> dict[str, int]:
     from db.seed import seed
 
     return seed(app_db)
+
+
+@pytest.fixture(autouse=True)
+def no_jev(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never call the real Jev, even with a key in .env. A test can patch in its own."""
+
+    async def unavailable(body: str, subject: str = "") -> None:
+        return None
+
+    monkeypatch.setattr("agents.flow.second_look", unavailable)

@@ -9,6 +9,7 @@ import pytest
 from agents import flow
 from agents.classifier import Classification
 from agents.flow import FlowResult, run_case, run_flow
+from agents.jev import SecondLook
 from agents.writer import Draft
 from db.models import AgentRun
 from pydantic import BaseModel
@@ -88,6 +89,23 @@ def test_an_injection_is_not_handled(read: Session) -> None:
     assert (result.state, result.headline) == ("manual", "Not handled")
     assert result.checks[0].key == "safety"
     assert writer.prompts == []
+
+
+def test_jev_alone_stops_an_injection_the_classifier_missed(
+    read: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def wary(body: str, subject: str = "") -> SecondLook:
+        return SecondLook(steering=0.93, request="fee_refund", confidence=0.9, latency_ms=90)
+
+    monkeypatch.setattr(flow, "second_look", wary)
+    result, writer = run(read, 5012, REFUND_EN)
+    assert (result.state, result.headline) == ("manual", "Not handled")
+    assert writer.prompts == []
+
+
+def test_without_jev_ana_is_still_ready(read: Session) -> None:
+    result, _ = run(read, 5012, REFUND_EN)  # conftest leaves Jev unavailable
+    assert result.state == "ready"
 
 
 def test_an_address_change_is_not_a_refund(read: Session) -> None:

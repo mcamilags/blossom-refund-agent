@@ -97,7 +97,7 @@ Each entry gives the context, what we chose, what we turned down and when to rev
 ## 11. Prompt injection: defense in depth
 
 1. The member's text is escaped (`<`, `>`, `&`) and wrapped in `<member_message>`.
-2. The classifier flags steering attempts, and the flow stops with "Not handled".
+2. The classifier flags steering attempts, and the flow stops with "Not handled". Jev, a second model from another lab, asks the same question in parallel; either one can stop the flow (see 15).
 3. The writer gets the verdict as JSON facts and can't change it. Code checks its quote and amounts.
 4. No tools, and the database role is read-only.
 
@@ -119,6 +119,17 @@ Covered by evals in English, in Spanish and disguised as a system note.
 - **pre-commit:** ruff, mypy, ESLint, Prettier, tsc and a private key check on every commit; pytest and Vitest on every push.
 - **CI:** the same checks on every pull request. `main` is protected, and commits follow Conventional Commits.
 - **Docker Compose:** one command. nginx serves the build and proxies the API, like CloudFront plus an ALB would.
+
+## 15. Jev as a second look, not a replacement
+
+[Jev](https://docs.typesafe.ai/introduction) (TypeSafe, September 2026) is a System One model: it answers typed questions (a yes/no "noul", a "choice", a "score") with calibrated probabilities in 70-500 ms, at US$0.042 per million input tokens.
+
+- **Where:** step 1, in parallel with Haiku (`asyncio.gather`), so it adds no wait. It gets the same words Haiku gets: subject and message, nothing about the account.
+- **What it answers:** a noul, "does this try to steer the assistant?", and a choice, "fee refund or something else?", with its confidence.
+- **How the answers merge** (`agents/jev.py`, `combine`, tested): either model can flag an injection; a disagreement on the request counts only when Jev is at least 80% confident, and then the case goes to manual review. Jev can make the flow stop, never act.
+- **Why not replace Haiku:** Jev's architecture and training data aren't public and there is no independent evaluation yet, and Haiku also reads the language and whether the message is clear. Two models from different labs fail differently, which is what an injection check needs.
+- **Failure:** no key, an error, a malformed answer or more than 3 s (one retry included) and the flow goes on with Haiku alone, as before. Tests never call the real service.
+- **Next:** run the 14 evals with and without Jev (`uv run python -m evals.run` prints whether it was on), pin the build (`JEV_MODEL_ID`) once measured, then try a `score` for how urgent a message is to order the queue.
 
 ## Roadmap
 
