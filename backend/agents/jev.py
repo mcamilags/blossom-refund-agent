@@ -16,6 +16,7 @@ from db.config import get_settings
 from typesafe_sdk import AsyncTypeSafeClient, Choice, Noul, Question, RetryPolicy
 
 from agents.classifier import Classification
+from agents.llm import mask_numbers
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +69,8 @@ async def second_look(
         )
         async with client:
             answer = await client.system_one(
-                state={"subject": subject, "message": body}, questions=QUESTIONS
+                state={"subject": mask_numbers(subject), "message": mask_numbers(body)},
+                questions=QUESTIONS,
             )
         pick = answer.choices["request"]
         look = SecondLook(

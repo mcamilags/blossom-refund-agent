@@ -7,6 +7,7 @@ the flow then sends the case to manual review with that reason.
 
 import asyncio
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -48,13 +49,33 @@ class StepUsage:
     latency_ms: int
 
 
+# Six or more digits, maybe split by spaces or dashes: an account, card, SSN or phone number.
+# Commas and points aren't separators, so amounts like $1,400.00 never match.
+_LONG_NUMBER = re.compile(r"(?<![\d-])\d(?:[ -]?\d){5,}(?![\d-])")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def mask_numbers(text: str) -> str:
+    """Hide long numbers the member typed, keeping the last 4 like the screen does."""
+
+    def mask(match: re.Match[str]) -> str:
+        found = match.group()
+        if _DATE.fullmatch(found):
+            return found
+        digits = re.sub(r"\D", "", found)
+        return f"[number ending {digits[-4:]}]"
+
+    return _LONG_NUMBER.sub(mask, text)
+
+
 def member_message(body: str) -> str:
     """The member's words as data in a tag they can't close early and write outside.
 
+    Long numbers are masked first: no model needs a full card or account number.
     Every <, > and & is escaped, so no tag of any spelling or case can appear inside.
     & goes first, so a literal "&lt;" the member typed stays distinguishable.
     """
-    text = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = mask_numbers(body).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return f"<member_message>\n{text}\n</member_message>"
 
 
