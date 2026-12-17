@@ -120,6 +120,7 @@ npm --prefix frontend run dev            # :5173, proxies /api
 | Backend tests (184) | `uv run pytest` (database tests use `blossom_test`, rebuilt from the migrations) |
 | Frontend tests | `npm --prefix frontend test` |
 | End-to-end tests (Playwright: happy path and failures, no backend needed) | `npm --prefix frontend run e2e` |
+| The read-only tools as an MCP server (stdio), e.g. for Claude Code: `claude mcp add blossom -- uv run --directory backend python -m tools.mcp_server` | `uv run --directory backend python -m tools.mcp_server` |
 | Lint, format, types | `uv run pre-commit run --all-files` (ruff, mypy, ESLint, Prettier, tsc, private key check) |
 
 CI runs the same checks on every pull request. `main` is protected, and commits follow Conventional Commits.
