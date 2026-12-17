@@ -1,4 +1,4 @@
-"""Fakes for LLM steps: a fake Strands Agent, and a fake Anthropic API. No network."""
+"""LLM fakes: a fake Strands Agent, a fake Anthropic API and canned answers. No network."""
 
 import asyncio
 import json
@@ -7,7 +7,17 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx2
+from agents.classifier import Classification
+from agents.writer import Draft
 from pydantic import BaseModel
+
+# Canned LLM answers for Ana's case, shared by the flow and API tests.
+REFUND_EN = Classification(request="fee_refund", language="en", injection=False, confident=True)
+DRAFT = Draft(
+    policy_quote="Members in good standing can get up to 2 fee refunds a year.",
+    approve="Hi, we've refunded the $35 fee to your Everyday Checking.",
+    reject="Hi, we can't refund this fee because you've used your 2 refunds this year.",
+)
 
 
 class FakeAgent:

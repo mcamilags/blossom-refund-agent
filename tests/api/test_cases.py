@@ -11,9 +11,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from tests.api_client import api_client, clean_app_tables
-from tests.fakes import FakeAgent
-from tests.test_flow import DRAFT, REFUND_EN
+from tests.api.api_client import api_client, clean_app_tables
+from tests.fakes import DRAFT, REFUND_EN, FakeAgent
 
 SUMMARY_KEYS = {"id", "memberName", "subject", "preview", "receivedAt", "state"}
 
