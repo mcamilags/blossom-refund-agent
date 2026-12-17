@@ -54,9 +54,23 @@ The main case is Ana's (`member_id` 301, conversation 5012). She was charged a $
 
 ## Frontend (built first)
 
-- `frontend/` is done: Vite + React + TypeScript + Tailwind + TanStack Query, with sample cases in `src/api/mock.ts`.
+- `frontend/` is done and merged: Vite + React + TypeScript + Tailwind + TanStack Query, with sample cases in `src/api/mock.ts`.
 - **The API contract is `frontend/src/api/types.ts`.** The backend must return exactly these shapes. Set `VITE_USE_MOCKS=false` to use the real API through `/api`.
 - `POST /cases/{id}/decision` receives an `Idempotency-Key` header and `idempotencyKey` in the body.
+
+## How changes land
+
+- `main` is protected. Every block of work goes on its own branch (`feat/...`) and lands through a pull request with CI green.
+- Conventional Commits, one logical change per commit, with the *why* in the body.
+- pre-commit runs ruff, ruff-format, mypy, ESLint, Prettier, tsc and a private key check on every commit, and pytest plus Vitest on every push.
+
+## Database design
+
+- `core` schema: the brief's five tables, with exactly the brief's columns. The agent reads them as `agent_reader` (SELECT only, read-only sessions).
+- `app` schema: `member_profiles` (names for the UI; the agent never reads them), `agent_runs`, `decisions` (unique conversation and idempotency key), `refund_requests` (unique decision and fee transaction), `audit_events`.
+- Money is `NUMERIC(12, 2)` / `Decimal`.
+- Agent queries live in `backend/tools/bank_data.py` and return frozen dataclasses.
+- Tests use `<db>_test`, rebuilt from the migrations on every run.
 
 ## Python tooling
 
