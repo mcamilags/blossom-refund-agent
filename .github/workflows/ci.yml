@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (lint, types, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: blossom
+          POSTGRES_PASSWORD: blossom
+          POSTGRES_DB: blossom
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U blossom"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://blossom:blossom@localhost:5432/blossom
+      AGENT_DB_USER: agent_reader
+      AGENT_DB_PASSWORD: ci-only-password
+      AGENT_DATABASE_URL: postgresql+psycopg://agent_reader:ci-only-password@localhost:5432/blossom
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest -q
