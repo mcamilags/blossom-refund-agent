@@ -1,11 +1,12 @@
 """Database sessions for the endpoints. Tests swap them for the test database."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Annotated
 
 from agents.llm import StructuredAgent
 from db.session import agent_session, app_engine
-from fastapi import Depends
+from fastapi import Depends, FastAPI
 from sqlalchemy.orm import Session
 
 
@@ -31,3 +32,13 @@ def agents() -> tuple[StructuredAgent | None, StructuredAgent | None]:
 
 
 Agents = Annotated[tuple[StructuredAgent | None, StructuredAgent | None], Depends(agents)]
+
+
+@contextmanager
+def open_session(app: FastAPI, dependency: Callable[[], Iterator[Session]]) -> Iterator[Session]:
+    """A session outside a request (a background task), honouring test overrides."""
+    sessions = app.dependency_overrides.get(dependency, dependency)()
+    try:
+        yield next(sessions)
+    finally:
+        sessions.close()

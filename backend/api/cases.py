@@ -1,18 +1,23 @@
 """GET /cases and GET /cases/{id}: the queue and one case with its evidence."""
 
-from db.models import AgentRun, Conversation, Decision, MemberProfile
-from fastapi import APIRouter, HTTPException
+import uuid
+
+from agents.flow import execute_run, start_run
+from agents.llm import StructuredAgent
+from db.models import AgentRun, AuditEvent, Conversation, Decision, MemberProfile
+from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tools.bank_data import latest_member_message
 
 from api import schemas
-from api.deps import AppDb
-from api.present import CaseRecord, detail, summary
+from api.deps import Agents, AppDb, app_db, open_session, read_db
+from api.present import STAFF, CaseRecord, detail, summary
 
 router = APIRouter()
 
 NOT_FOUND = "This case doesn't exist."
+ALREADY_DECIDED = "This case is already decided."
 
 
 @router.get("/cases", response_model=list[schemas.CaseSummary], response_model_exclude_none=True)
@@ -28,6 +33,50 @@ def list_cases(db: AppDb) -> list[schemas.CaseSummary]:
 @router.get("/cases/{id}", response_model=schemas.CaseDetail, response_model_exclude_none=True)
 def get_case(id: int, db: AppDb) -> schemas.CaseDetail:
     return detail(load_case(db, id))
+
+
+@router.post(
+    "/cases/{id}/run",
+    status_code=202,
+    response_model=schemas.CaseDetail,
+    response_model_exclude_none=True,
+)
+def run_case(
+    id: int, db: AppDb, agents: Agents, request: Request, background: BackgroundTasks
+) -> schemas.CaseDetail:
+    """Start the agent and answer at once; the screen polls GET /cases/{id} while it runs."""
+    if load_case(db, id).decision is not None:
+        raise HTTPException(409, ALREADY_DECIDED)
+    run, created = start_run(db, id)
+    if created:
+        db.add(AuditEvent(actor=STAFF, action="run_started", conversation_id=id, details={}))
+        db.commit()
+        background.add_task(_run_in_background, request.app, run.id, *agents)
+    return detail(load_case(db, id))
+
+
+async def _run_in_background(
+    app: FastAPI,
+    run_id: uuid.UUID,
+    classifier: StructuredAgent | None,
+    writer: StructuredAgent | None,
+) -> None:
+    """The flow, with its own sessions: the request's are closed by now.
+
+    The flow only gets the read-only session; the app's session saves the run and the audit.
+    """
+    with open_session(app, read_db) as read, open_session(app, app_db) as db:
+        run = await execute_run(read, db, db.get_one(AgentRun, run_id), classifier, writer)
+        details = {"status": run.status, "verdict": run.verdict}
+        db.add(
+            AuditEvent(
+                actor="agent",
+                action="run_finished",
+                conversation_id=run.conversation_id,
+                details=details,
+            )
+        )
+        db.commit()
 
 
 def load_case(db: Session, conversation_id: int) -> CaseRecord:
