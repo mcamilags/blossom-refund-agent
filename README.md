@@ -43,6 +43,45 @@ The seed is safe to run again. Besides the brief's rows it adds three cases: Sof
 
 Database tests use a separate `blossom_test` database rebuilt on every run. Without Postgres they are skipped locally; in CI they always run.
 
+## LLM
+
+Claude does three things only: Haiku 5.5 classifies the message, and Sonnet 5.5 quotes the policy rule and drafts the reply. Everything that touches money is Python code with tests. Both steps run through [Strands Agents](https://strandsagents.com) with no tools, so the model can only answer.
+
+**The demo runs on the Anthropic API.** Put your key in `.env`:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+**Amazon Bedrock is the production option on AWS**, ready with one setting:
+
+```bash
+LLM_PROVIDER=bedrock
+```
+
+- It uses the US cross-region inference profiles: `us.anthropic.claude-haiku-5-5` and `us.anthropic.claude-sonnet-5-5`.
+- Run it as an IAM user or role that can only invoke models: `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on those two profiles. Never use root keys.
+- Enable both models under **Model access** in the Bedrock console first.
+
+**When the model fails, the case goes to Luis with the reason.** Both providers give the same plain reason:
+
+| What happened | What Luis reads |
+|---|---|
+| No credit, bad key, no access, server error | The assistant isn't available right now. |
+| Overloaded or rate limited, after every retry | The assistant is busy right now. Try again in a minute. |
+| No answer in time | The assistant took too long to answer. |
+| An answer in the wrong shape | The assistant's answer wasn't in the expected format. |
+
+**Retries all happen in one place, the SDK client** (Strands' own retries are off), and they fit inside `LLM_TIMEOUT_S`:
+
+```
+attempts × (connect + read) + waits ≤ LLM_TIMEOUT_S
+Anthropic: 3 × (3 + 13.67) + 2 × 5   = 60 s   (each wait capped at 5 s, retry-after included)
+Bedrock:   3 × (3 + 12.67) + (6 + 7) = 60 s   (botocore backoff plus its retry-after extra)
+```
+
+The read timeout is computed from `LLM_TIMEOUT_S` and `LLM_MAX_ATTEMPTS`. A limit too short for the attempts is rejected with an error that names `LLM_TIMEOUT_S`.
+
 ## Repository
 
 | Folder | What's inside |
