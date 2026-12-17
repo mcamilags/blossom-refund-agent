@@ -1,0 +1,63 @@
+"""The writer step with a fake agent: no network."""
+
+import asyncio
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from agents.llm import LLMStepError
+from agents.policy import find_rule
+from agents.rules import Verdict
+from agents.writer import Draft, WriterInput, build_prompt, write
+
+from tests.fakes import FakeAgent
+
+RULE = "Members in good standing can get up to 2 fee refunds a year."
+CASE = WriterInput(
+    language="es",
+    verdict=Verdict(
+        kind="exception",
+        headline="Refund $35?",
+        reason="A deposit came the same day, but the member has used 2 of 2 refunds this year.",
+        needs_supervisor=False,
+        checks=[],
+    ),
+    amount=Decimal("35.00"),
+    fee_day=date(2026, 9, 14),
+    account_name="Everyday Checking",
+    body="Me cobraron un cargo y mi depósito llegó el mismo día.",
+)
+
+
+def draft(quote: str = RULE, approve: str = "Hola, te devolvimos $35.") -> Draft:
+    return Draft(policy_quote=quote, approve=approve, reject="Hola, no podemos devolverlo.")
+
+
+def test_find_rule_accepts_only_exact_rules() -> None:
+    assert find_rule(f'  "{RULE}" ') is not None
+    assert find_rule("Members can get up to 5 fee refunds a year.") is None
+
+
+def test_the_prompt_has_what_the_reply_needs_and_nothing_else() -> None:
+    prompt = build_prompt(CASE)
+    assert "Language: Spanish" in prompt
+    assert "Fee: $35 on September 14, charged to Everyday Checking" in prompt
+    assert "2 of 2 refunds" in prompt
+    assert "<member_message>" in prompt
+
+
+def test_write_returns_both_replies_and_the_quoted_rule() -> None:
+    drafts, usage = asyncio.run(write(CASE, FakeAgent(draft())))
+    assert drafts.approve == "Hola, te devolvimos $35."
+    assert drafts.rule.source == "Fee refund policy, section 2"
+    assert usage.output_tokens == 30
+
+
+def test_a_made_up_rule_goes_to_manual_review() -> None:
+    with pytest.raises(LLMStepError, match="isn't in our policy"):
+        asyncio.run(write(CASE, FakeAgent(draft(quote="Refunds are always free."))))
+
+
+def test_an_empty_reply_goes_to_manual_review() -> None:
+    with pytest.raises(LLMStepError, match="empty"):
+        asyncio.run(write(CASE, FakeAgent(draft(approve="  "))))

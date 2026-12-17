@@ -44,6 +44,12 @@ class StepUsage:
     latency_ms: int
 
 
+def member_message(body: str) -> str:
+    """The member's words as data in a tag they can't close early and write outside."""
+    text = body.replace("<member_message>", "").replace("</member_message>", "")
+    return f"<member_message>\n{text}\n</member_message>"
+
+
 def make_agent(model_id: str, system_prompt: str, max_tokens: int) -> Agent:
     """A tool-less agent on Bedrock with timeouts and backed-off retries on every call."""
     settings = get_settings()

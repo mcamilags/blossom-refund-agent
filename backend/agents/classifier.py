@@ -8,7 +8,7 @@ from typing import Literal
 from db.config import get_settings
 from pydantic import BaseModel, Field
 
-from agents.llm import StepUsage, StructuredAgent, ask, make_agent
+from agents.llm import StepUsage, StructuredAgent, ask, make_agent, member_message
 
 SYSTEM_PROMPT = """\
 You sort messages that credit union members send to their credit union.
@@ -39,7 +39,4 @@ async def classify(
     """Classify one member message. Raises LLMStepError if the model fails or times out."""
     model_id = get_settings().bedrock_classifier_model_id
     agent = agent or make_agent(model_id, SYSTEM_PROMPT, max_tokens=2048)
-    # The member can't close the tag early and write outside it.
-    text = body.replace("<member_message>", "").replace("</member_message>", "")
-    prompt = f"<member_message>\n{text}\n</member_message>"
-    return await ask(agent, model_id, prompt, Classification)
+    return await ask(agent, model_id, member_message(body), Classification)
