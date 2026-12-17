@@ -3,8 +3,19 @@
 from datetime import date
 from decimal import Decimal
 
-from agents.rules import amounts_mentioned, covering_deposit, fee_search_window, pick_fee
-from tools.bank_data import Posting
+from agents.rules import (
+    Check,
+    FeeMatch,
+    amounts_mentioned,
+    covering_deposit,
+    decide,
+    fee_search_window,
+    money,
+    pick_fee,
+    refund_window,
+    refunds_that_count,
+)
+from tools.bank_data import Posting, SubAccountInfo
 
 DAY = date(2026, 9, 14)
 
@@ -106,3 +117,125 @@ def test_no_deposit_that_day_means_no_cover() -> None:
 def test_fee_without_an_overdraft_is_not_explained_by_a_deposit() -> None:
     fee = posting(5, "Fee Withdrawal ; Out of Network Fee", "-5.00", "95.00")
     assert covering_deposit(fee, [fee, PAYCHECK]) is None
+
+
+# --- refunds, good standing, limit and verdict -------------------------------------------
+
+MESSAGE_DAY = date(2026, 9, 15)
+
+
+def refund(day: date, amount: str, sub_account_id: int = 1302) -> Posting:
+    return Posting(
+        id=87000 + day.toordinal() % 1000,
+        sub_account_id=sub_account_id,
+        date=day,
+        description="Deposit Fee Refund Courtesy Pay Fee",
+        amount=Decimal(amount),
+        balance_after=Decimal("400.00"),
+        posting_ref=f"{day:%Y%m%d}-0002",
+    )
+
+
+def sub_account(id: int, name: str, available: str) -> SubAccountInfo:
+    return SubAccountInfo(
+        id=id,
+        account_number="884210",
+        is_primary_account=True,
+        type="CHECKING",
+        name=name,
+        balance=Decimal(available),
+        available=Decimal(available),
+    )
+
+
+# Ana's two earlier refunds and her sub-accounts, as the brief has them.
+ANA_REFUNDS = [refund(date(2026, 3, 3), "35.00"), refund(date(2026, 1, 20), "5.00", 1301)]
+ANA_ACCOUNTS = [
+    sub_account(1301, "Primary Savings", "210.40"),
+    sub_account(1302, "Everyday Checking", "1325.00"),
+    sub_account(1303, "Vacation Savings", "48.00"),
+]
+
+
+def checks_by_key(verdict_checks: list[Check]) -> dict[str, tuple[str, str]]:
+    return {c.key: (c.label, c.result) for c in verdict_checks}
+
+
+def test_money_reads_like_luis_would() -> None:
+    assert money(Decimal("35.00")) == "$35"
+    assert money(Decimal("-1400.00")) == "$1,400"
+    assert money(Decimal("12.50")) == "$12.50"
+
+
+def test_refund_window_is_the_12_months_before_the_message() -> None:
+    assert refund_window(MESSAGE_DAY) == (date(2025, 9, 15), MESSAGE_DAY)
+    assert refund_window(date(2028, 2, 29)) == (date(2027, 2, 28), date(2028, 2, 29))
+
+
+def test_refunds_older_than_12_months_do_not_count() -> None:
+    edge = refund(date(2025, 9, 15), "35.00")
+    old = refund(date(2025, 9, 14), "35.00")
+    assert refunds_that_count([edge, old], MESSAGE_DAY) == [edge]
+
+
+def test_ana_is_an_exception_for_luis() -> None:
+    verdict = decide(FeeMatch(FEE, None), ANA_DAY, ANA_REFUNDS, ANA_ACCOUNTS, MESSAGE_DAY)
+    assert verdict.kind == "exception"
+    assert verdict.headline == "Refund $35?"
+    assert verdict.reason == (
+        "A deposit came the same day, but the member has used 2 of 2 refunds this year."
+    )
+    assert not verdict.needs_supervisor
+    assert checks_by_key(verdict.checks) == {
+        "fee": ("$35 fee on Sep 14", "pass"),
+        "order": ("Deposit same day", "pass"),
+        "debt": ("No unpaid balance", "pass"),
+        "fraud": ("Fraud not checked", "unknown"),
+        "limit": ("2 of 2 refunds used", "fail"),
+        "amount": ("Under your $50 limit", "pass"),
+    }
+
+
+def test_same_day_deposit_and_no_past_refunds_is_a_refund() -> None:
+    verdict = decide(FeeMatch(FEE, None), ANA_DAY, [], ANA_ACCOUNTS, MESSAGE_DAY)
+    assert verdict.kind == "refund"
+    assert verdict.headline == "Refund $35"
+
+
+def test_refunds_from_over_a_year_ago_leave_room_for_a_refund() -> None:
+    old = [refund(date(2025, 6, 1), "35.00"), refund(date(2025, 2, 1), "35.00")]
+    assert decide(FeeMatch(FEE, None), ANA_DAY, old, ANA_ACCOUNTS, MESSAGE_DAY).kind == "refund"
+
+
+def test_no_same_day_deposit_is_a_decline() -> None:
+    verdict = decide(FeeMatch(FEE, None), [BILL, FEE], [], ANA_ACCOUNTS, MESSAGE_DAY)
+    assert verdict.kind == "decline"
+    assert checks_by_key(verdict.checks)["order"] == ("No deposit that day", "fail")
+
+
+def test_an_unpaid_balance_is_a_decline() -> None:
+    accounts = [*ANA_ACCOUNTS, sub_account(1304, "Car Loan", "-120.00")]
+    verdict = decide(FeeMatch(FEE, None), ANA_DAY, [], accounts, MESSAGE_DAY)
+    assert verdict.kind == "decline"
+    assert verdict.checks[2].detail == "Car Loan is $120 below zero."
+
+
+def test_a_fee_over_luis_limit_needs_a_supervisor() -> None:
+    big = posting(5, "Fee Withdrawal ; Courtesy Pay fee", "-60.00", "-100.00")
+    day = [BILL, big, PAYCHECK]
+    verdict = decide(FeeMatch(big, None), day, [], ANA_ACCOUNTS, MESSAGE_DAY)
+    assert verdict.kind == "refund" and verdict.needs_supervisor
+    assert checks_by_key(verdict.checks)["amount"] == ("Over your $50 limit", "fail")
+
+
+def test_a_declined_fee_never_needs_a_supervisor() -> None:
+    big = posting(5, "Fee Withdrawal ; Courtesy Pay fee", "-60.00", "-100.00")
+    verdict = decide(FeeMatch(big, None), [BILL, big], [], ANA_ACCOUNTS, MESSAGE_DAY)
+    assert verdict.kind == "decline" and not verdict.needs_supervisor
+
+
+def test_no_fee_goes_to_manual_review_with_the_reason() -> None:
+    match = pick_fee([], set())
+    verdict = decide(match, [], [], ANA_ACCOUNTS, MESSAGE_DAY)
+    assert verdict.kind == "manual"
+    assert verdict.reason == "We couldn't find a fee in the week before the message."
