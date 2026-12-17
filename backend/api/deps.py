@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from typing import Annotated
 
+from agents.llm import StructuredAgent
 from db.session import agent_session, app_engine
 from fastapi import Depends
 from sqlalchemy.orm import Session
@@ -22,3 +23,11 @@ def read_db() -> Iterator[Session]:
 
 AppDb = Annotated[Session, Depends(app_db)]
 ReadDb = Annotated[Session, Depends(read_db)]
+
+
+def agents() -> tuple[StructuredAgent | None, StructuredAgent | None]:
+    """(classifier, writer). None means the real models from .env; tests pass fakes."""
+    return None, None
+
+
+Agents = Annotated[tuple[StructuredAgent | None, StructuredAgent | None], Depends(agents)]

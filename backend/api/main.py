@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
+from api import cases
 from api.deps import AppDb, app_db
 from api.ratelimit import RateLimit
 
@@ -51,13 +52,17 @@ def create_app(requests_per_minute: int | None = None) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request: Request, error: RequestValidationError) -> JSONResponse:
         first = error.errors()[0]
-        field = ".".join(str(part) for part in first["loc"] if part not in ("body", "header"))
+        field = ".".join(
+            str(part) for part in first["loc"] if part not in ("body", "header", "path", "query")
+        )
         return JSONResponse({"error": f"Check {field or 'the request'}: {first['msg']}."}, 422)
 
     @app.exception_handler(Exception)
     async def crash(request: Request, error: Exception) -> JSONResponse:
         log.exception("Unhandled error on %s %s", request.method, request.url.path)
         return JSONResponse({"error": CRASH}, 500)
+
+    app.include_router(cases.router)
 
     @app.get("/health")
     def health(db: AppDb) -> JSONResponse:
