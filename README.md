@@ -37,6 +37,8 @@ POST /cases/{id}/run → 202 → background task
 Luis → POST /cases/{id}/decision (Idempotency-Key) → decision + refund request + audit, one transaction
 ```
 
+![Agent flow at a glance](docs/diagrams/0-agent-flow-at-a-glance.svg)
+
 Sequence diagrams, state machines and the full flow with every fallback are in [docs/architecture.md](docs/architecture.md).
 
 | Concern | How it's handled |
