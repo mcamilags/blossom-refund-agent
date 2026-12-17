@@ -5,11 +5,11 @@ contract's shapes, in plain words, with no internal ids: last 4 digits of an acc
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from db.models import AgentRun, Decision
+from db.models import AgentRun, AuditEvent, Decision
 from tools.bank_data import CaseMessage
 
 from api import schemas
@@ -61,6 +61,7 @@ class CaseRecord:
     received: datetime
     run: AgentRun | None
     decision: Decision | None
+    history: list[AuditEvent] = field(default_factory=list)  # oldest first
 
 
 def case_state(case: CaseRecord) -> schemas.CaseState:
@@ -120,6 +121,7 @@ def detail(case: CaseRecord) -> schemas.CaseDetail:
         policy=result.get("policy"),
         drafts=result.get("drafts"),
         decision=_decision(case.decision) if case.decision else None,
+        history=[h for e in case.history if (h := _history(e))] or None,
     )
 
 
@@ -173,6 +175,39 @@ def _refund(posting: dict[str, Any], accounts: dict[int, dict[str, Any]]) -> sch
         account_name=account["name"] if account else "Another account",
         counts=True,  # the flow keeps only refunds inside the policy's 12 months
     )
+
+
+VERDICT_WORDS = {
+    "refund": "refund recommended",
+    "exception": "refund as an exception",
+    "decline": "decline recommended",
+    "manual": "needs your review",
+    "not_refund": "not a refund request",
+}
+
+
+def _history(event: AuditEvent) -> schemas.HistoryItem | None:
+    """One audit event in plain words. Events Luis doesn't need to see are left out."""
+    details = event.details or {}
+    who = "Assistant" if event.actor == "agent" else event.actor
+    why = None
+    if event.action == "run_started":
+        what = "Started a check"
+    elif event.action == "run_finished":
+        verdict = VERDICT_WORDS.get(details.get("verdict") or "")
+        what = f"Finished the check: {verdict}" if verdict else "The check didn't finish"
+    elif event.action == "decided":
+        amount = details.get("refund_amount")
+        if not amount:
+            what = "Sent the reply without a refund"
+        elif details.get("action") == "edit":
+            what = f"Edited the reply and approved a ${amount} refund"
+        else:
+            what = f"Approved a ${amount} refund and sent the reply"
+        why = details.get("reason")
+    else:
+        return None
+    return schemas.HistoryItem(at=event.at.isoformat(), who=who, what=what, why=why)
 
 
 def _decision(decision: Decision) -> schemas.Decision:

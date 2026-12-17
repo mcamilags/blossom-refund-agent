@@ -220,3 +220,25 @@ def test_the_same_key_with_different_details_is_refused(
     assert response.json() == {"error": "This request was already sent with different details."}
     decisions, refunds, _ = rows(app_db)
     assert (len(decisions), len(refunds), decisions[0].reply) == (1, 1, REPLY)
+
+
+def test_the_case_shows_who_did_what_and_when(client: TestClient) -> None:
+    """The audit trail, in plain words, oldest first. No internal names or ids."""
+    assert client.get("/cases/5012").json().get("history") is None
+    client.post("/cases/5012/run")
+    case = decide(client).json()
+
+    history = case["history"]
+    assert [(h["who"], h["what"]) for h in history] == [
+        ("Luis", "Started a check"),
+        ("Assistant", "Finished the check: refund as an exception"),
+        ("Luis", "Approved a $35.00 refund and sent the reply"),
+    ]
+    assert history[2]["why"] == case["reason"]
+    assert all(h["at"] for h in history)
+
+
+def test_rejecting_shows_in_the_history_without_a_refund(client: TestClient) -> None:
+    client.post("/cases/5012/run")
+    case = decide(client, action="reject").json()
+    assert case["history"][-1]["what"] == "Sent the reply without a refund"
