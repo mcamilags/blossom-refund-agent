@@ -44,7 +44,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 [tool.mypy]
 python_version = "3.12"
 mypy_path = "backend"
-packages = ["api", "agents", "tools", "db", "tests"]
+packages = ["api", "agents", "tools", "db", "tests", "evals"]
 strict = true
 plugins = ["pydantic.mypy"]
 
