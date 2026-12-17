@@ -52,6 +52,23 @@ Sequence diagrams, state machines and the full flow with every fallback are in [
 | Double click, two tabs, network retry | `Idempotency-Key` plus unique constraints: one decision, at most one refund |
 | Two runs at once | Partial unique index: at most one `running` run per conversation |
 | Crash mid-run | Runs left `running` are marked failed on startup, with a reason Luis can read |
+| A run that never finishes, a burst of clicks, the database down | A stalled run shows as failed and never blocks a new one; the pool fails fast with a 503 and `Retry-After`; the screen keeps the queue and says what happened, never a blank page |
+
+### Beyond the brief
+
+| Bonus | Where |
+|---|---|
+| Jev (TypeSafe System One) | A second look at each message, in parallel with Haiku: either can flag an injection, a sure disagreement goes to manual review, and it can stop the flow but never act. Off without `TYPESAFE_API_KEY` (`agents/jev.py`, decision 15) |
+| Evals and feedback loop | 14 written cases, plus every draft Luis edits or rejects, on the next run (`evals/`) |
+| Policy RAG | 7 policy documents; the quoted rule is verified word for word |
+| Audit | Who, when, what and why for every run and decision, shown as History |
+| Observability | JSON logs with a request id that follows the run; latency and tokens per step |
+| Personal data | No names or accounts in prompts; long numbers a member types are masked to their last 4; logs carry ids only |
+| Model per step and cost | Haiku classifies, Sonnet writes (41% cheaper); "This check cost $0.0033" under each result; why caching is off is in decision 4 |
+| Customer's language | Spanish or English, same tone |
+| MCP | The read-only tools as an MCP server (`tools/mcp_server.py`) |
+| End-to-end tests | Playwright: the happy path, an injection, the API down and a failed check, in CI |
+| Not done | Streaming is polling every 400 ms, not SSE; no public deployment, so no API key is exposed to outside traffic |
 
 ### Policy RAG
 
