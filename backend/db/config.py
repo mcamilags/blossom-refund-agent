@@ -18,6 +18,16 @@ class Settings(BaseSettings):
     # Every query gives up after this long instead of hanging a request.
     db_statement_timeout_ms: int = 5000
 
+    # LLM on Amazon Bedrock. AWS credentials come from the standard AWS variables or profile.
+    # Cross-region inference profiles: a bare model ID returns a 400 in most regions.
+    aws_region: str = "us-east-1"
+    bedrock_classifier_model_id: str = "us.anthropic.claude-haiku-5-5"
+    bedrock_writer_model_id: str = "us.anthropic.claude-sonnet-5-5"
+    # Each LLM step gives up after this many seconds, retries included, and goes to manual review.
+    llm_timeout_s: float = 45
+    # Attempts per Bedrock call; botocore waits longer between each one (exponential backoff).
+    llm_max_attempts: int = 3
+
 
 @lru_cache
 def get_settings() -> Settings:
