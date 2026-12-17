@@ -40,6 +40,7 @@ tests/           mirrors backend/ and evals/
 docker compose up                         # whole stack on :8080
 uv run pytest                             # backend; DB tests use <db>_test, rebuilt from migrations
 npm --prefix frontend test                # Vitest
+npm --prefix frontend run e2e             # Playwright on the sample cases and a cut network
 uv run pre-commit run --all-files         # ruff, mypy, ESLint, Prettier, tsc, private key check
 uv run python -m evals.run                # evals against the real model (costs cents)
 uv run alembic revision -m "..."          # new migration; never edit an applied one
