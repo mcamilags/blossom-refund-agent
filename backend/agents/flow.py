@@ -13,13 +13,13 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
 from db.models import AgentRun
 from sqlalchemy.orm import Session
-from tools.bank_data import latest_member_message
+from tools.bank_data import Posting, SubAccountInfo, latest_member_message
 
 from agents.classifier import classify
 from agents.investigate import investigate
@@ -56,6 +56,12 @@ class FlowResult:
     drafts: dict[str, str] | None = None  # {"approve", "reject"}
     error: str | None = None  # why an LLM step failed, in plain words
     steps: list[Step] = field(default_factory=list)
+    # The evidence Luis can open, as the queries returned it. The refund uses fee's ids,
+    # so Luis approves exactly what he saw, even if the data changes afterwards.
+    fee: Posting | None = None
+    day: list[Posting] = field(default_factory=list)  # the fee's day, in posting order
+    refunds: list[Posting] = field(default_factory=list)  # fee refunds that count
+    sub_accounts: list[SubAccountInfo] = field(default_factory=list)
 
 
 OnStep = Callable[[list[Step]], None]
@@ -150,6 +156,10 @@ async def run_flow(
         amount=-found.fee.amount if found.fee else None,
         checks=verdict.checks,
         steps=steps,
+        fee=found.fee,
+        day=found.day,
+        refunds=found.refunds,
+        sub_accounts=found.sub_accounts,
     )
     if found.fee is None or verdict.kind == "manual":
         return evidence
@@ -234,9 +244,11 @@ async def run_case(
 
 
 def _jsonable(value: Any) -> Any:
-    """Decimals become strings, so money keeps its cents exactly in JSON."""
+    """Decimals become strings, so money keeps its cents exactly in JSON. Dates become ISO."""
     if isinstance(value, Decimal):
         return str(value)
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, dict):
         return {k: _jsonable(v) for k, v in value.items()}
     if isinstance(value, list):

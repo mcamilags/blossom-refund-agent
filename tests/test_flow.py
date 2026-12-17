@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Iterator
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -120,6 +121,27 @@ def test_run_case_saves_tokens_per_step_and_in_total(app_db: Engine, read: Sessi
         assert saved.steps[0]["model_id"].endswith("claude-haiku-5-5")
         assert saved.result is not None and saved.result["amount"] == "35.00"
         assert saved.finished_at is not None
+
+
+def test_the_evidence_luis_opens_is_kept_with_the_result(read: Session) -> None:
+    result, _ = run(read, 5012)
+    assert result.fee is not None and result.fee.amount == Decimal("-35.00")
+    assert [p.posting_ref[-4:] for p in result.day] == ["0000", "0005", "0010"]  # bill, fee, pay
+    assert sorted(p.amount for p in result.refunds) == [Decimal("5.00"), Decimal("35.00")]
+    assert {s.name for s in result.sub_accounts} >= {"Everyday Checking", "Primary Savings"}
+
+
+def test_the_saved_run_keeps_the_evidence_as_json(app_db: Engine, read: Session) -> None:
+    """What the refund needs (fee and sub-account ids) is saved with what Luis saw."""
+    with Session(app_db) as app:
+        saved = asyncio.run(run_case(read, app, 5012, FakeAgent(REFUND_EN), FakeAgent(DRAFT)))
+        result = saved.result
+    assert result is not None
+    fee = result["fee"]
+    assert (fee["amount"], fee["date"]) == ("-35.00", "2026-09-14")
+    assert isinstance(fee["id"], int) and isinstance(fee["sub_account_id"], int)
+    assert [p["posting_ref"] for p in result["day"]][1] == "20260914-0005"
+    assert len(result["refunds"]) == 2
 
 
 class PeekingWriter(FakeAgent):
