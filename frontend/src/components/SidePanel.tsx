@@ -115,8 +115,9 @@ function Assistant({ c }: { c: CaseDetail }) {
           <span className="size-2 rounded-full bg-terracotta" aria-hidden />
           Assistant
         </span>
-        {c.run.state === "done" && (
-          <StatusPill state={c.state === "done" ? "ready" : c.state} verdict={c.verdict} />
+        {/* A call to action; once decided there's nothing left to do (the header says so). */}
+        {c.run.state === "done" && c.state !== "done" && (
+          <StatusPill state={c.state} verdict={c.verdict} />
         )}
       </header>
 
