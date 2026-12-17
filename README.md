@@ -2,6 +2,8 @@
 
 A credit union member writes "My paycheck came the same day. Can you refund this?". An agent investigates: it reads the conversation, finds the fee, replays the day in posting order, counts past refunds and checks the policy. Then it hands Luis, the employee, one page with the verdict, the evidence, the quoted rule and two reply drafts. Luis approves, edits or rejects in seconds. The refund itself is a separate, idempotent action that only Luis can trigger.
 
+**Demo video (2:23, with captions):** [docs/demo.mp4](docs/demo.mp4). From `docker compose up` to Luis approving Ana's refund, a request in Spanish, a prompt injection stopped, and a case handed to a person. Recorded with Playwright on the real stack and the real model.
+
 ![System design](docs/diagrams/1-system-design.svg)
 
 ## Quick start
@@ -36,6 +38,8 @@ POST /cases/{id}/run → 202 → background task
   4. write      Claude Sonnet 5.5 → approve/reject drafts + one quoted rule (verified)
 Luis → POST /cases/{id}/decision (Idempotency-Key) → decision + refund request + audit, one transaction
 ```
+
+![Agent flow at a glance](docs/diagrams/0-agent-flow-at-a-glance.svg)
 
 Sequence diagrams, state machines and the full flow with every fallback are in [docs/architecture.md](docs/architecture.md).
 

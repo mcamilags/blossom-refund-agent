@@ -1,5 +1,9 @@
 # Architecture
 
+**At a glance:** the agent flow in one row. Every section below adds the detail.
+
+![Agent flow at a glance](diagrams/0-agent-flow-at-a-glance.svg)
+
 1. [System design](#1-system-design): the AWS deployment we propose, and what runs today.
 2. [Run lifecycle](#2-run-lifecycle): what happens between "Check this request" and the result.
 3. [Idempotent decision](#3-idempotent-decision): the only write that touches money.
