@@ -13,6 +13,7 @@ from tools.bank_data import latest_member_message
 
 from api import schemas
 from api.deps import Agents, AppDb, CaseId, app_db, open_session, read_db
+from api.observability import request_id as current_request
 from api.present import STAFF, CaseRecord, detail, summary
 
 router = APIRouter()
@@ -54,7 +55,8 @@ def run_case(
     if created:
         db.add(AuditEvent(actor=STAFF, action="run_started", conversation_id=id, details={}))
         db.commit()
-        background.add_task(_run_in_background, request.app, run.id, *agents)
+        rid = current_request.get()  # the run's log lines carry the id of the click that started it
+        background.add_task(_run_in_background, request.app, run.id, *agents, request_id=rid)
     return detail(load_case(db, id))
 
 
@@ -63,11 +65,13 @@ async def _run_in_background(
     run_id: uuid.UUID,
     classifier: StructuredAgent | None,
     writer: StructuredAgent | None,
+    request_id: str = "-",
 ) -> None:
     """The flow, with its own sessions: the request's are closed by now.
 
     The flow only gets the read-only session; the app's session saves the run and the audit.
     """
+    current_request.set(request_id)
     try:
         await _execute(app, run_id, classifier, writer)
     except Exception as error:  # e.g. no free connection: end the run instead of leaving it

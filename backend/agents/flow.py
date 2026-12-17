@@ -98,10 +98,18 @@ class _Progress:
             step.input_tokens, step.output_tokens = usage.input_tokens, usage.output_tokens
             latency_ms = usage.latency_ms
         step.latency_ms = latency_ms
+        self._log(step)
         self._tell()
+
+    def _log(self, step: Step) -> None:
+        fields = {"step": step.label, "state": step.state, "model_id": step.model_id,
+                  "latency_ms": step.latency_ms, "input_tokens": step.input_tokens,
+                  "output_tokens": step.output_tokens}  # fmt: skip
+        log.info("step", extra=fields)
 
     def failed(self, step: Step) -> None:
         step.state = "failed"
+        self._log(step)
         self._tell()
 
 

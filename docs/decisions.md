@@ -142,6 +142,6 @@ Covered by evals in English, in Spanish and disguised as a system note.
 | Identity | SSO (Cognito or the credit union's IdP); staff name and approval limit taken from the session |
 | Posting refunds | An outbox table plus a worker that posts `refund_requests` to the core, with retries and reconciliation |
 | Scale | An SQS-backed worker for runs; rate limiting in Redis or at the edge (WAF) |
-| Observability | OpenTelemetry trace per run (steps, tokens, latency), a cost dashboard, alerts on the manual-review rate |
+| Observability | Today: JSON log lines with a request id that follows the run into the background, and latency and tokens per step. Next: OpenTelemetry traces, a cost dashboard, alerts on the manual-review rate |
 | Quality | Evals in CI, an LLM-as-judge for drafts, prompt versioning stored with each run |
 | Data | A fraud-history source for the good-standing check; PII redaction in logs |
