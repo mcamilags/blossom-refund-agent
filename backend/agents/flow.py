@@ -117,7 +117,15 @@ async def run_flow(
 
     # 3. Write (Sonnet): both replies and the policy rule, in the member's language.
     account = next(s.name for s in found.sub_accounts if s.id == found.fee.sub_account_id)
-    case = WriterInput(language, verdict, -found.fee.amount, found.fee.date, account, message.body)
+    case = WriterInput(
+        language=language,
+        verdict=verdict,
+        amount=-found.fee.amount,
+        fee_day=found.fee.date,
+        account_name=account,
+        refunds_used=len(found.refunds),
+        body=message.body,
+    )
     try:
         drafts, usage = await write(case, writer)
     except LLMStepError as error:

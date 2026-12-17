@@ -1,6 +1,7 @@
 """The writer step with a fake agent: no network."""
 
 import asyncio
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -25,6 +26,7 @@ CASE = WriterInput(
     amount=Decimal("35.00"),
     fee_day=date(2026, 9, 14),
     account_name="Everyday Checking",
+    refunds_used=2,
     body="Me cobraron un cargo y mi depósito llegó el mismo día.",
 )
 
@@ -38,12 +40,29 @@ def test_find_rule_accepts_only_exact_rules() -> None:
     assert find_rule("Members can get up to 5 fee refunds a year.") is None
 
 
-def test_the_prompt_has_what_the_reply_needs_and_nothing_else() -> None:
+def test_the_prompt_carries_structured_facts_not_the_ui_headline() -> None:
     prompt = build_prompt(CASE)
-    assert "Language: Spanish" in prompt
-    assert "Fee: $35 on September 14, charged to Everyday Checking" in prompt
-    assert "2 of 2 refunds" in prompt
+    facts = json.loads(prompt.split("<case_facts>")[1].split("</case_facts>")[0])
+    assert facts == {
+        "language": "Spanish",
+        "verdict": "exception",
+        "amount": "$35",
+        "fee_date": "September 14",
+        "account": "Everyday Checking",
+        "refunds_used": 2,
+        "refund_limit": 2,
+        "same_day_deposit": False,
+        "unpaid_balance": False,
+        "needs_supervisor": False,
+    }
+    assert "Refund $35?" not in prompt  # the UI headline stays out
     assert "<member_message>" in prompt
+
+
+@pytest.mark.parametrize("reply", ["Hola, te devolvimos $500.", "Hola, tu sueldo de $1,400 llegó."])
+def test_a_draft_cannot_mention_another_amount(reply: str) -> None:
+    with pytest.raises(LLMStepError, match="amount that isn't the fee"):
+        asyncio.run(write(CASE, FakeAgent(draft(approve=reply))))
 
 
 def test_write_returns_both_replies_and_the_quoted_rule() -> None:

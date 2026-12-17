@@ -53,7 +53,7 @@ def test_ana_is_ready_for_luis_with_drafts_and_the_rule(read: Session) -> None:
 def test_the_writer_sees_the_account_name_but_no_ids(read: Session) -> None:
     _, writer = run(read, 5012)
     prompt = writer.prompts[0]
-    assert "charged to Everyday Checking" in prompt
+    assert '"account": "Everyday Checking"' in prompt
     assert "301" not in prompt and "884210" not in prompt  # member and account numbers
 
 
