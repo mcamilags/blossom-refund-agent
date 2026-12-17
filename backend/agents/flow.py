@@ -4,11 +4,14 @@ Sequential on purpose: each step needs the one before. The LLM classifies and wr
 Python decides. Any failure, timeout or doubt stops the flow and hands the case to Luis as
 manual review, with the reason in plain words. Nothing here moves money.
 
-run_flow() only reads (pass agent_session()); record_run() saves the result with the app's
-own user, so the agent's database user stays read-only.
+run_flow() only reads (pass agent_session()). run_case() wraps it and saves the run with the
+app's own user, after every step, so the screen can show progress live and the agent's
+database user stays read-only.
 """
 
+import logging
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -24,11 +27,15 @@ from agents.llm import LLMStepError, StepUsage, StructuredAgent
 from agents.rules import Check
 from agents.writer import WriterInput, write
 
+log = logging.getLogger(__name__)
+
+CRASHED = "The check didn't finish. Try again, or reply yourself."
+
 
 @dataclass
 class Step:
     label: str
-    state: Literal["done", "failed"]
+    state: Literal["running", "done", "failed"]
     model_id: str | None = None
     input_tokens: int = 0
     output_tokens: int = 0
@@ -51,10 +58,38 @@ class FlowResult:
     steps: list[Step] = field(default_factory=list)
 
 
-def _llm_step(label: str, usage: StepUsage) -> Step:
-    return Step(
-        label, "done", usage.model_id, usage.input_tokens, usage.output_tokens, usage.latency_ms
-    )
+OnStep = Callable[[list[Step]], None]
+
+
+class _Progress:
+    """The steps so far. Tells on_step every time one starts or ends."""
+
+    def __init__(self, on_step: OnStep | None) -> None:
+        self.steps: list[Step] = []
+        self._on_step = on_step
+
+    def _tell(self) -> None:
+        if self._on_step:
+            self._on_step(self.steps)
+
+    def begin(self, label: str) -> Step:
+        step = Step(label, "running")
+        self.steps.append(step)
+        self._tell()
+        return step
+
+    def done(self, step: Step, usage: StepUsage | None = None, latency_ms: int = 0) -> None:
+        step.state = "done"
+        if usage:
+            step.model_id = usage.model_id
+            step.input_tokens, step.output_tokens = usage.input_tokens, usage.output_tokens
+            latency_ms = usage.latency_ms
+        step.latency_ms = latency_ms
+        self._tell()
+
+    def failed(self, step: Step) -> None:
+        step.state = "failed"
+        self._tell()
 
 
 def _manual(steps: list[Step], headline: str, reason: str, **extra: Any) -> FlowResult:
@@ -66,20 +101,23 @@ async def run_flow(
     conversation_id: int,
     classifier: StructuredAgent | None = None,
     writer: StructuredAgent | None = None,
+    on_step: OnStep | None = None,
 ) -> FlowResult:
     """Run the whole flow on one conversation. Never raises for an LLM problem."""
-    steps: list[Step] = []
+    progress = _Progress(on_step)
+    steps = progress.steps
     message = latest_member_message(read, conversation_id)
     if message is None:
         return _manual(steps, "Needs your review", "There's no message from the member yet.")
 
     # 1. Classify (Haiku): what is this, which language, is it trying to steer us?
+    step = progress.begin("Reading the message")
     try:
         kind, usage = await classify(message.body, classifier)
     except LLMStepError as error:
-        steps.append(Step("Reading the message", "failed"))
+        progress.failed(step)
         return _manual(steps, "Needs your review", error.reason, error=error.reason)
-    steps.append(_llm_step("Reading the message", usage))
+    progress.done(step, usage)
     language = kind.language
 
     if kind.injection:
@@ -96,9 +134,10 @@ async def run_flow(
         )  # fmt: skip
 
     # 2. Investigate (plain Python): this is where the money rules live.
+    step = progress.begin("Checking the account")
     started = time.perf_counter()
     found = investigate(read, message)
-    steps.append(Step("Checking the account", "done", latency_ms=_ms_since(started)))
+    progress.done(step, latency_ms=int((time.perf_counter() - started) * 1000))
     verdict = found.verdict
     # Luis sees the evidence whatever happens next.
     evidence = FlowResult(
@@ -126,14 +165,15 @@ async def run_flow(
         refunds_used=len(found.refunds),
         body=message.body,
     )
+    step = progress.begin("Writing the reply")
     try:
         drafts, usage = await write(case, writer)
     except LLMStepError as error:
-        steps.append(Step("Writing the reply", "failed"))
+        progress.failed(step)
         return replace(
             evidence, headline="Needs your review", reason=error.reason, error=error.reason
         )
-    steps.append(_llm_step("Writing the reply", usage))
+    progress.done(step, usage)
 
     return replace(
         evidence,
@@ -144,25 +184,51 @@ async def run_flow(
     )
 
 
-def _ms_since(started: float) -> int:
-    return int((time.perf_counter() - started) * 1000)
+async def run_case(
+    read: Session,
+    app: Session,
+    conversation_id: int,
+    classifier: StructuredAgent | None = None,
+    writer: StructuredAgent | None = None,
+) -> AgentRun:
+    """Run the flow and keep app.agent_runs up to date after every step.
 
-
-def record_run(app: Session, conversation_id: int, result: FlowResult) -> AgentRun:
-    """Save one run, with tokens per step and in total. Uses the app's own database user."""
-    steps = [asdict(step) for step in result.steps]
-    run = AgentRun(
-        conversation_id=conversation_id,
-        status="done",
-        verdict=result.verdict,
-        result=_jsonable(asdict(result)),
-        steps=steps,
-        error=result.error,
-        input_tokens=sum(step.input_tokens for step in result.steps),
-        output_tokens=sum(step.output_tokens for step in result.steps),
-        finished_at=datetime.now(UTC),
-    )
+    `read` is the agent's read-only session; `app` is the app's own, the only one that writes.
+    Anything unexpected (a bug, the database going away) ends the run as "failed" with the
+    steps done so far and a plain message, never a stack trace.
+    """
+    run = AgentRun(conversation_id=conversation_id, status="running", steps=[])
     app.add(run)
+    app.commit()
+    seen: list[Step] = []
+
+    def save_steps(steps: list[Step]) -> None:
+        seen[:] = steps
+        run.steps = [asdict(step) for step in steps]  # a new list, so SQLAlchemy sees the change
+        app.commit()
+
+    try:
+        result = await run_flow(read, conversation_id, classifier, writer, on_step=save_steps)
+    except Exception as error:
+        log.exception("Agent run crashed: %s", type(error).__name__)
+        app.rollback()
+        for step in seen:
+            if step.state == "running":
+                step.state = "failed"
+        run.status, run.error = "failed", CRASHED
+        run.steps = [asdict(step) for step in seen]
+        run.finished_at = datetime.now(UTC)
+        app.commit()
+        return run
+
+    run.status = "done"
+    run.verdict = result.verdict
+    run.result = _jsonable(asdict(result))
+    run.steps = [asdict(step) for step in result.steps]
+    run.error = result.error
+    run.input_tokens = sum(step.input_tokens for step in result.steps)
+    run.output_tokens = sum(step.output_tokens for step in result.steps)
+    run.finished_at = datetime.now(UTC)
     app.commit()
     return run
 

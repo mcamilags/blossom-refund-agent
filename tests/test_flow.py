@@ -2,13 +2,16 @@
 
 import asyncio
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
+from agents import flow
 from agents.classifier import Classification
-from agents.flow import FlowResult, record_run, run_flow
+from agents.flow import FlowResult, run_case, run_flow
 from agents.writer import Draft
 from db.models import AgentRun
-from sqlalchemy import Engine
+from pydantic import BaseModel
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from strands.types.exceptions import ModelThrottledException
 
@@ -97,13 +100,64 @@ def test_no_fee_goes_to_manual_review_without_a_draft(read: Session) -> None:
     assert writer.prompts == []
 
 
-def test_record_run_saves_tokens_per_step_and_in_total(app_db: Engine, read: Session) -> None:
-    result, _ = run(read, 5012)
+def test_run_case_saves_tokens_per_step_and_in_total(app_db: Engine, read: Session) -> None:
     with Session(app_db) as app:
-        saved = app.get(AgentRun, record_run(app, 5012, result).id)
-        assert saved is not None
+        saved = asyncio.run(run_case(read, app, 5012, FakeAgent(REFUND_EN), FakeAgent(DRAFT)))
         assert (saved.status, saved.verdict) == ("done", "exception")
         assert (saved.input_tokens, saved.output_tokens) == (240, 60)  # two LLM steps
         assert [s["input_tokens"] for s in saved.steps] == [120, 0, 120]
+        assert [s["state"] for s in saved.steps] == ["done", "done", "done"]
         assert saved.steps[0]["model_id"].endswith("claude-haiku-5-5")
         assert saved.result is not None and saved.result["amount"] == "35.00"
+        assert saved.finished_at is not None
+
+
+class PeekingWriter(FakeAgent):
+    """While "writing", reads the run from another connection, as the frontend would."""
+
+    def __init__(self, app_db: Engine) -> None:
+        super().__init__(DRAFT)
+        self.app_db = app_db
+        self.seen: list[tuple[str, str]] = []
+        self.status = ""
+
+    async def invoke_async(
+        self, prompt: str, *, structured_output_model: type[BaseModel] | None = None
+    ) -> Any:
+        with Session(self.app_db) as other:
+            run = other.scalars(select(AgentRun).where(AgentRun.status == "running")).one()
+            self.status = run.status
+            self.seen = [(step["label"], step["state"]) for step in run.steps]
+        return await super().invoke_async(prompt, structured_output_model=structured_output_model)
+
+
+def test_progress_is_saved_after_each_step(app_db: Engine, read: Session) -> None:
+    writer = PeekingWriter(app_db)
+    with Session(app_db) as app:
+        asyncio.run(run_case(read, app, 5012, FakeAgent(REFUND_EN), writer))
+    assert writer.status == "running"
+    assert writer.seen == [
+        ("Reading the message", "done"),
+        ("Checking the account", "done"),
+        ("Writing the reply", "running"),
+    ]
+
+
+def test_a_crash_midway_leaves_a_failed_run_with_the_steps_done(
+    app_db: Engine, read: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any) -> None:
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(flow, "investigate", broken)
+    writer = FakeAgent(DRAFT)
+    with Session(app_db) as app:
+        saved = asyncio.run(run_case(read, app, 5012, FakeAgent(REFUND_EN), writer))
+        assert saved.status == "failed"
+        assert saved.error == "The check didn't finish. Try again, or reply yourself."
+        assert [(s["label"], s["state"]) for s in saved.steps] == [
+            ("Reading the message", "done"),
+            ("Checking the account", "failed"),
+        ]
+        assert saved.finished_at is not None and saved.verdict is None
+    assert writer.prompts == []
