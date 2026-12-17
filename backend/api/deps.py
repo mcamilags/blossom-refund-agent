@@ -1,0 +1,24 @@
+"""Database sessions for the endpoints. Tests swap them for the test database."""
+
+from collections.abc import Iterator
+from typing import Annotated
+
+from db.session import agent_session, app_engine
+from fastapi import Depends
+from sqlalchemy.orm import Session
+
+
+def app_db() -> Iterator[Session]:
+    """The app's own user: reads cases, writes runs, decisions, refunds and the audit log."""
+    with Session(app_engine()) as session:
+        yield session
+
+
+def read_db() -> Iterator[Session]:
+    """The agent's read-only user. The agent flow only ever gets this one."""
+    with agent_session() as session:
+        yield session
+
+
+AppDb = Annotated[Session, Depends(app_db)]
+ReadDb = Annotated[Session, Depends(read_db)]
