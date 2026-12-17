@@ -133,6 +133,11 @@ function Assistant({ c }: { c: CaseDetail }) {
             Check this request
           </button>
           <p className="text-[12.5px] text-ink-3">It only reads. Nothing moves until you send.</p>
+          {run.error && (
+            <p role="alert" className="text-bad">
+              {run.error.message}
+            </p>
+          )}
         </div>
       )}
 
@@ -166,10 +171,16 @@ function Assistant({ c }: { c: CaseDetail }) {
           <button
             type="button"
             onClick={() => run.mutate()}
-            className="font-semibold underline underline-offset-4"
+            disabled={run.isPending}
+            className="font-semibold underline underline-offset-4 disabled:opacity-50"
           >
             Try again
           </button>
+          {run.error && (
+            <p role="alert" className="text-bad">
+              {run.error.message}
+            </p>
+          )}
         </div>
       )}
 

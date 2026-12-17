@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from db.config import get_settings
 
 CONNECT_TIMEOUT_S = 5
+# Room for a burst of requests plus background runs. A request that still finds no free
+# connection gives up after POOL_TIMEOUT_S with a 503, instead of hanging for 30 s.
+POOL_SIZE, MAX_OVERFLOW, POOL_TIMEOUT_S = 10, 20, 5
 
 
 def make_engine(url: str) -> Engine:
@@ -21,6 +24,9 @@ def make_engine(url: str) -> Engine:
     return create_engine(
         url,
         pool_pre_ping=True,
+        pool_size=POOL_SIZE,
+        max_overflow=MAX_OVERFLOW,
+        pool_timeout=POOL_TIMEOUT_S,
         connect_args={
             "connect_timeout": CONNECT_TIMEOUT_S,
             "options": f"-c statement_timeout={timeout_ms}",

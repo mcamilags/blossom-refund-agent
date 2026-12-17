@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from api import schemas
 from api.cases import ALREADY_DECIDED, load_case
-from api.deps import AppDb
+from api.deps import AppDb, CaseId
 from api.present import STAFF, CaseRecord, detail
 
 router = APIRouter()
@@ -39,7 +39,7 @@ REFUNDABLE = ("refund", "exception")
     response_model_exclude_none=True,
 )
 def decide(
-    id: int,
+    id: CaseId,
     body: schemas.DecisionInput,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=64)],
     db: AppDb,

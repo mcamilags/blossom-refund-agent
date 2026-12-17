@@ -1,13 +1,16 @@
 """POST /cases/{id}/run: answers at once, runs the flow in the background, one run at a time."""
 
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from agents import flow
 from agents.flow import start_run
+from api import cases
 from db.models import AgentRun, AuditEvent, Decision
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeout
 from sqlalchemy.orm import Session
 
 from tests.api.api_client import api_client, clean_app_tables
@@ -110,3 +113,32 @@ def test_a_crash_in_the_background_leaves_a_failed_run_with_a_reason(
     with Session(app_db) as session:
         running = select(func.count()).where(AgentRun.status == "running")
         assert session.scalar(running) == 0
+
+
+def test_a_stalled_run_shows_as_failed_so_luis_can_try_again(
+    client: TestClient, app_db: Engine
+) -> None:
+    with Session(app_db) as session:
+        run = AgentRun(conversation_id=5012, status="running", steps=[])
+        run.started_at = datetime.now(UTC) - timedelta(minutes=10)
+        session.add(run)
+        session.commit()
+    case = client.get("/cases/5012").json()
+    assert (case["state"], case["run"]["state"]) == ("manual", "failed")
+    assert case["run"]["error"] == "The check stopped before finishing. Try again."
+    assert client.post("/cases/5012/run").json()["run"]["state"] in ("running", "done")
+
+
+def test_a_background_task_that_cannot_start_still_ends_the_run(
+    client: TestClient, app_db: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E.g. the connection pool is exhausted before the flow even begins."""
+
+    async def no_connection(*_: object) -> None:
+        raise SQLAlchemyTimeout("QueuePool limit reached")
+
+    monkeypatch.setattr(cases, "execute_run", no_connection)
+    client.post("/cases/5012/run")
+    case = client.get("/cases/5012").json()
+    assert case["run"]["state"] == "failed"
+    assert case["run"]["error"] == "The check didn't finish. Try again, or reply yourself."

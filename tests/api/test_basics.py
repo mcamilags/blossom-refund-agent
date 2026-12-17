@@ -8,6 +8,8 @@ from api.main import create_app
 from db.session import make_engine
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeout
 from sqlalchemy.orm import Session
 
 
@@ -73,3 +75,43 @@ def test_too_many_requests_are_refused_politely() -> None:
     assert codes == [404, 404, 404, 429]
     assert last.json() == {"error": "Too many requests at once. Wait a moment and try again."}
     assert int(last.headers["Retry-After"]) >= 1
+
+
+@pytest.mark.parametrize("path", ["/cases/99999999999999999999", "/cases/0", "/cases/-1"])
+def test_an_id_out_of_range_is_bad_input_not_a_crash(client: TestClient, path: str) -> None:
+    response = client.get(path)
+    assert response.status_code == 422
+    assert response.json()["error"].startswith("Check id:")
+
+
+def test_broken_json_names_the_request_not_a_character_position(client: TestClient) -> None:
+    response = client.post(
+        "/cases/5012/decision",
+        content='{"action":',
+        headers={"Content-Type": "application/json", "Idempotency-Key": "abcdefgh12"},
+    )
+    assert response.status_code == 422
+    assert response.json() == {"error": "Check the request: JSON decode error."}
+
+
+def test_a_busy_database_is_a_503_in_plain_words(client: TestClient) -> None:
+    def exhausted() -> Iterator[Session]:
+        raise SQLAlchemyTimeout("QueuePool limit of size 10 overflow 20 reached")
+        yield  # pragma: no cover
+
+    client.app.dependency_overrides[app_db] = exhausted  # type: ignore[attr-defined]
+    response = client.get("/cases/5012")
+    assert response.status_code == 503
+    assert response.json() == {"error": "We're busy right now. Try again in a moment."}
+
+
+def test_an_unreachable_database_is_a_503_not_a_crash(client: TestClient) -> None:
+    def down() -> Iterator[Session]:
+        raise OperationalError("SELECT 1", None, ConnectionRefusedError("refused"))
+        yield  # pragma: no cover
+
+    client.app.dependency_overrides[app_db] = down  # type: ignore[attr-defined]
+    response = client.get("/cases")
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "5"
+    assert response.json()["error"].startswith("We can't reach our records right now.")
