@@ -20,3 +20,7 @@ frontend/dist/
 .vscode/
 .claude/
 *.pdf
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
