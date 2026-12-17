@@ -8,6 +8,7 @@ from api.main import create_app
 from db.session import make_engine
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeout
 from sqlalchemy.orm import Session
 
@@ -102,3 +103,15 @@ def test_a_busy_database_is_a_503_in_plain_words(client: TestClient) -> None:
     response = client.get("/cases/5012")
     assert response.status_code == 503
     assert response.json() == {"error": "We're busy right now. Try again in a moment."}
+
+
+def test_an_unreachable_database_is_a_503_not_a_crash(client: TestClient) -> None:
+    def down() -> Iterator[Session]:
+        raise OperationalError("SELECT 1", None, ConnectionRefusedError("refused"))
+        yield  # pragma: no cover
+
+    client.app.dependency_overrides[app_db] = down  # type: ignore[attr-defined]
+    response = client.get("/cases")
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "5"
+    assert response.json()["error"].startswith("We can't reach our records right now.")

@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 
 CRASH = "Something went wrong on our side. Try again in a moment."
 BUSY = "We're busy right now. Try again in a moment."
+UNREACHABLE = "We can't reach our records right now. Try again in a moment."
 # Messages for the errors FastAPI raises itself, with its English default detail.
 DEFAULTS = {
     404: "We couldn't find that.",
@@ -63,6 +64,12 @@ def create_app(requests_per_minute: int | None = None) -> FastAPI:
     async def busy(request: Request, error: PoolTimeout) -> JSONResponse:
         log.warning("No free database connection on %s %s", request.method, request.url.path)
         return JSONResponse({"error": BUSY}, 503, headers={"Retry-After": "5"})
+
+    @app.exception_handler(OperationalError)
+    async def unreachable(request: Request, error: OperationalError) -> JSONResponse:
+        # Connection refused or dropped, or a statement timeout: transient, so 503, not 500.
+        log.warning("Database unavailable on %s %s", request.method, request.url.path)
+        return JSONResponse({"error": UNREACHABLE}, 503, headers={"Retry-After": "5"})
 
     @app.exception_handler(Exception)
     async def crash(request: Request, error: Exception) -> JSONResponse:

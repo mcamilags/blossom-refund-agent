@@ -14,6 +14,11 @@ export default function App() {
   const cases = useCases();
   const [selected, setSelected] = useState<number | null>(fromHash());
   const current = useCase(selected);
+  // Each poll of a list that never loaded resets the query to pending and drops the error,
+  // so keep the last one on screen until a good answer arrives instead of flickering.
+  const [listError, setListError] = useState<Error | null>(null);
+  if (cases.error && cases.error !== listError) setListError(cases.error);
+  if (cases.isSuccess && listError) setListError(null);
 
   useEffect(() => {
     const onHash = () => setSelected(fromHash());
@@ -55,8 +60,8 @@ export default function App() {
         <aside className="max-h-[40vh] min-h-0 border-b border-line lg:max-h-none lg:border-b-0 lg:border-r">
           <Inbox
             cases={cases.data}
-            loading={cases.isLoading}
-            error={cases.error}
+            loading={cases.isLoading && !listError}
+            error={listError}
             selected={selected}
             onSelect={select}
           />
