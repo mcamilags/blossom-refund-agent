@@ -7,6 +7,7 @@ the flow then sends the case to manual review with that reason.
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -162,6 +163,7 @@ async def ask[Output: BaseModel](
     agent: StructuredAgent, model_id: str, prompt: str, output: type[Output]
 ) -> tuple[Output, StepUsage]:
     """Ask for a typed answer. Raises LLMStepError on a timeout, a failure or a bad shape."""
+    started = time.perf_counter()
     try:
         result = await asyncio.wait_for(
             agent.invoke_async(prompt, structured_output_model=output),
@@ -187,5 +189,6 @@ async def ask[Output: BaseModel](
         model_id=model_id,
         input_tokens=int(usage["inputTokens"]),
         output_tokens=int(usage["outputTokens"]),
-        latency_ms=int(result.metrics.accumulated_metrics["latencyMs"]),
+        # Our clock, retries included: Strands reports latencyMs from Bedrock only.
+        latency_ms=int((time.perf_counter() - started) * 1000),
     )

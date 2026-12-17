@@ -17,7 +17,13 @@ ANSWER = Classification(request="fee_refund", language="en", injection=False, co
 def test_classify_returns_the_answer_and_the_tokens() -> None:
     answer, usage = asyncio.run(classify("Can you refund this fee?", FakeAgent(ANSWER)))
     assert answer == ANSWER
-    assert (usage.input_tokens, usage.output_tokens, usage.latency_ms) == (120, 30, 400)
+    assert (usage.input_tokens, usage.output_tokens) == (120, 30)
+
+
+def test_latency_is_the_time_luis_waits_on_any_provider() -> None:
+    """Strands fills latencyMs from Bedrock only; on the Anthropic API it stays 0."""
+    _, usage = asyncio.run(classify("Refund please", FakeAgent(ANSWER, delay=0.05)))
+    assert 50 <= usage.latency_ms < 400  # the clock, not the fake's 400 ms metric
     assert usage.model_id == Settings().classifier_model_id
 
 
