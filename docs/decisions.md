@@ -144,4 +144,4 @@ Covered by evals in English, in Spanish and disguised as a system note.
 | Scale | An SQS-backed worker for runs; rate limiting in Redis or at the edge (WAF) |
 | Observability | Today: JSON log lines with a request id that follows the run into the background, and latency and tokens per step. Next: OpenTelemetry traces, a cost dashboard, alerts on the manual-review rate |
 | Quality | Evals in CI, an LLM-as-judge for drafts, prompt versioning stored with each run |
-| Data | A fraud-history source for the good-standing check; PII redaction in logs |
+| Data | A fraud-history source for the good-standing check. Today prompts carry no name or account, long numbers a member types are masked to their last 4 before any model sees them, and logs carry ids only; next, a PII detector for names and addresses inside the message |
