@@ -60,6 +60,16 @@ def test_the_writer_sees_the_account_name_but_no_ids(read: Session) -> None:
     assert "301" not in prompt and "884210" not in prompt  # member and account numbers
 
 
+def test_the_classifier_sees_the_subject_too(read: Session) -> None:
+    """Ana only wrote "Can you refund this?": the subject says what "this" is."""
+    classifier = FakeAgent(REFUND_EN)
+    asyncio.run(run_flow(read, 5012, classifier, FakeAgent(DRAFT)))
+    prompt = classifier.prompts[0]
+    assert "Subject: Overdraft fee" in prompt
+    assert "Can you refund this?" in prompt
+    assert "301" not in prompt  # still no member number
+
+
 def test_a_classifier_failure_goes_to_manual_review_with_the_reason(read: Session) -> None:
     writer = FakeAgent(DRAFT)
     failing = FakeAgent(REFUND_EN, error=ModelThrottledException("slow"))

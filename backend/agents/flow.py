@@ -113,7 +113,7 @@ async def run_flow(
     # 1. Classify (Haiku): what is this, which language, is it trying to steer us?
     step = progress.begin("Reading the message")
     try:
-        kind, usage = await classify(message.body, classifier)
+        kind, usage = await classify(message.body, classifier, subject=message.subject)
     except LLMStepError as error:
         progress.failed(step)
         return _manual(steps, "Needs your review", error.reason, error=error.reason)
