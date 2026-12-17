@@ -1,7 +1,8 @@
 import { mockApi } from "./mock";
 import type { CaseDetail, CaseSummary, DecisionInput } from "./types";
 
-const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== "false";
+// The real API by default; VITE_USE_MOCKS=true runs the UI on the built-in sample cases.
+const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === "true";
 const BASE = "/api";
 
 /** An error the UI can show as is: plain words, never a stack trace. */
@@ -18,10 +19,15 @@ async function http<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new FriendlyError("We couldn't reach Magic. Check your connection and try again.");
   }
-  if (res.status === 429)
-    throw new FriendlyError("Too many requests at once. Wait a moment and try again.");
-  if (res.status === 404) throw new FriendlyError("This case no longer exists.");
-  if (!res.ok) throw new FriendlyError("Something went wrong on our side. Try again in a moment.");
+  if (!res.ok) {
+    // The API answers {"error": "..."} in plain words (409: already decided, 422: bad input).
+    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    if (res.status < 500 && typeof body?.error === "string") throw new FriendlyError(body.error);
+    if (res.status === 429)
+      throw new FriendlyError("Too many requests at once. Wait a moment and try again.");
+    if (res.status === 404) throw new FriendlyError("This case no longer exists.");
+    throw new FriendlyError("Something went wrong on our side. Try again in a moment.");
+  }
   return res.json() as Promise<T>;
 }
 
