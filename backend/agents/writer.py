@@ -61,6 +61,21 @@ class WriterInput:
     body: str  # the member's message
 
 
+def applicable_rules(verdict: Verdict) -> set[str]:
+    """The rule keys that can explain this verdict. Decided by code, never by the model."""
+    failed = {check.key for check in verdict.checks if check.result == "fail"}
+    keys = {"supervisor"} if verdict.needs_supervisor else set()
+    if verdict.kind == "refund":
+        keys |= {"same_day_deposit", "refund_limit"}
+    elif verdict.kind == "exception":
+        keys |= {"refund_limit"}
+    elif "order" in failed:
+        keys |= {"same_day_deposit", "courtesy_pay"}
+    elif "debt" in failed:
+        keys |= {"good_standing"}
+    return keys
+
+
 def build_prompt(case: WriterInput) -> str:
     language = "Spanish" if case.language == "es" else "English"
     return (
@@ -82,6 +97,8 @@ async def write(
     rule = find_rule(draft.policy_quote)
     if rule is None:
         raise LLMStepError("The draft quoted a rule that isn't in our policy.")
+    if rule.key not in applicable_rules(case.verdict):
+        raise LLMStepError("The draft quoted a rule that doesn't explain this decision.")
     if not draft.approve.strip() or not draft.reject.strip():
         raise LLMStepError("The draft came back empty.")
     return Drafts(approve=draft.approve.strip(), reject=draft.reject.strip(), rule=rule), usage
