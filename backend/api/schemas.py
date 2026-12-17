@@ -64,6 +64,7 @@ class Run(Model):
     state: Literal["idle", "running", "done", "failed"]
     steps: list[RunStep]
     error: str | None = None
+    cost: float | None = None  # US$, once the run is done; None when a model has no price
 
 
 class Message(Model):

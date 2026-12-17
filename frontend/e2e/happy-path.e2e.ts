@@ -12,6 +12,7 @@ test("Luis checks Ana's request, sees why, and refunds the fee", async ({ page }
   // The result, with what he needs to trust it.
   await expect(page.getByText("Refund $35?")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("2 of 2 refunds used")).toBeVisible();
+  await expect(page.getByText("This check cost $0.0033")).toBeVisible();
   await expect(
     page.getByText("Members in good standing can get up to 2 fee refunds a year."),
   ).toBeVisible();

@@ -404,6 +404,7 @@ export const mockApi = {
     }
     if (id === ana.id) Object.assign(c, anaResult);
     c.run.state = "done";
+    c.run.cost = 0.0033; // the evals' average per case with Haiku + Sonnet
   },
 
   async decide(id: number, input: DecisionInput): Promise<CaseDetail> {

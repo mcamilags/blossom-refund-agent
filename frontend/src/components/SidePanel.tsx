@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useRunCase } from "../api/hooks";
 import type { CaseDetail, Check } from "../api/types";
-import { day, money, when } from "../lib/format";
+import { day, money, tinyMoney, when } from "../lib/format";
 import { Chevron, ResultIcon } from "./Icons";
 import { StatusPill } from "./StatusLabel";
 
@@ -208,6 +208,12 @@ function Assistant({ c }: { c: CaseDetail }) {
               <blockquote className="m-0 text-[13.5px]">“{c.policy.quote}”</blockquote>
               <figcaption className="mt-0.5 text-[12.5px] text-ink-3">{c.policy.source}</figcaption>
             </figure>
+          )}
+
+          {c.run.cost != null && (
+            <p className="border-t border-line px-4 py-2 text-[12px] text-ink-3">
+              This check cost {tinyMoney(c.run.cost)}
+            </p>
           )}
         </div>
       )}

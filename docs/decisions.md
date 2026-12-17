@@ -37,6 +37,10 @@ Each entry gives the context, what we chose, what we turned down and when to rev
 
 **Revisit** on every model release: rerun the evals with `ANTHROPIC_CLASSIFIER_MODEL_ID`.
 
+**Cost per case.** Each run stores its tokens per step; `agents/cost.py` prices them (one table shared with the evals) and Luis sees "This check cost $0.0033" under the result. The last eval run: US$0.0467 for 14 cases.
+
+**Prompt caching: not yet, on purpose.** Haiku and Sonnet 5.5 cache prefixes from 512 tokens, so the writer's system prompt would qualify. But a cache entry lives 5 minutes and writing it costs 1.25x the input price: at one case every few minutes most calls would pay the write and never read it. Turn it on when the queue is busy enough that the same prompt runs more than once in 5 minutes, and check `cache_read_input_tokens` to confirm the hits.
+
 ## 5. One retry layer, with a time budget
 
 **Context.** Retries in both Strands and the SDK multiply, and a step could hang for minutes.
