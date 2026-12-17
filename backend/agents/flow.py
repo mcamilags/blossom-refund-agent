@@ -18,6 +18,8 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from db.models import AgentRun
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from tools.bank_data import Posting, SubAccountInfo, latest_member_message
 
@@ -30,6 +32,7 @@ from agents.writer import WriterInput, write
 log = logging.getLogger(__name__)
 
 CRASHED = "The check didn't finish. Try again, or reply yourself."
+RESTARTED = "The check stopped when the app restarted. Try again."
 
 
 @dataclass
@@ -201,15 +204,57 @@ async def run_case(
     classifier: StructuredAgent | None = None,
     writer: StructuredAgent | None = None,
 ) -> AgentRun:
+    """Start a run and execute it right away (see start_run and execute_run)."""
+    run, _ = start_run(app, conversation_id)
+    return await execute_run(read, app, run, classifier, writer)
+
+
+def start_run(app: Session, conversation_id: int) -> tuple[AgentRun, bool]:
+    """Create the conversation's running run, or return the one already going.
+
+    The database decides (unique index on running runs), so two clicks at the same moment
+    start one run. Returns (run, created).
+    """
+    run = AgentRun(conversation_id=conversation_id, status="running", steps=[])
+    app.add(run)
+    try:
+        app.commit()
+        return run, True
+    except IntegrityError:
+        app.rollback()
+    running = select(AgentRun).where(
+        AgentRun.conversation_id == conversation_id, AgentRun.status == "running"
+    )
+    return app.scalars(running).one(), False
+
+
+def fail_stale_runs(app: Session) -> int:
+    """At start-up, end runs a restart cut short, so they don't block their conversation."""
+    stale = app.scalars(select(AgentRun).where(AgentRun.status == "running")).all()
+    for run in stale:
+        run.status, run.error, run.finished_at = "failed", RESTARTED, datetime.now(UTC)
+        run.steps = [
+            {**step, "state": "failed"} if step["state"] == "running" else step
+            for step in run.steps
+        ]
+    app.commit()
+    return len(stale)
+
+
+async def execute_run(
+    read: Session,
+    app: Session,
+    run: AgentRun,
+    classifier: StructuredAgent | None = None,
+    writer: StructuredAgent | None = None,
+) -> AgentRun:
     """Run the flow and keep app.agent_runs up to date after every step.
 
     `read` is the agent's read-only session; `app` is the app's own, the only one that writes.
     Anything unexpected (a bug, the database going away) ends the run as "failed" with the
     steps done so far and a plain message, never a stack trace.
     """
-    run = AgentRun(conversation_id=conversation_id, status="running", steps=[])
-    app.add(run)
-    app.commit()
+    conversation_id = run.conversation_id
     seen: list[Step] = []
 
     def save_steps(steps: list[Step]) -> None:
