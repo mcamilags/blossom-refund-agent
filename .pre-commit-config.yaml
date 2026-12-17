@@ -34,9 +34,34 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+      - id: eslint
+        name: eslint (frontend)
+        entry: npm --prefix frontend run -s lint
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+      - id: prettier
+        name: prettier (frontend)
+        entry: npm --prefix frontend run -s format:check
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+      - id: tsc
+        name: tsc (frontend)
+        entry: npm --prefix frontend run -s typecheck
+        language: system
+        files: ^frontend/.*\.tsx?$
+        pass_filenames: false
       - id: pytest
         name: pytest
         entry: uv run pytest -q
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      - id: vitest
+        name: vitest (frontend)
+        entry: npm --prefix frontend test
         language: system
         pass_filenames: false
         always_run: true
