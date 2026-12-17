@@ -44,3 +44,8 @@ mypy_path = "backend"
 packages = ["api", "agents", "tools", "db", "tests"]
 strict = true
 plugins = ["pydantic.mypy"]
+
+# botocore ships no type hints; we only use its Config class.
+[[tool.mypy.overrides]]
+module = ["botocore.*"]
+ignore_missing_imports = true
