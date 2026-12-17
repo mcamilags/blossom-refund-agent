@@ -7,6 +7,7 @@ dependencies = [
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
     "sqlalchemy>=2.1.10",
+    "strands-agents[anthropic]>=1.70.0",
 ]
 
 [build-system]
@@ -43,3 +44,8 @@ mypy_path = "backend"
 packages = ["api", "agents", "tools", "db", "tests"]
 strict = true
 plugins = ["pydantic.mypy"]
+
+# botocore ships no type hints; we only use its Config class.
+[[tool.mypy.overrides]]
+module = ["botocore.*"]
+ignore_missing_imports = true
