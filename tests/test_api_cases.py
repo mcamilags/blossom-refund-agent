@@ -143,3 +143,11 @@ def test_a_bad_case_id_is_a_friendly_422(client: TestClient) -> None:
     response = client.get("/cases/abc")
     assert response.status_code == 422
     assert response.json()["error"].startswith("Check id")
+
+
+def test_closed_conversations_stay_out_of_the_queue(client: TestClient) -> None:
+    """5009 is closed in the core and has no message from the member: nothing for Luis to do."""
+    ids = {case["id"] for case in client.get("/cases").json()}
+    assert 5009 not in ids
+    assert 5012 in ids
+    assert client.get("/cases/5009").status_code == 200  # still there if opened directly

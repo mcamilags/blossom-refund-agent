@@ -24,7 +24,8 @@ ALREADY_DECIDED = "This case is already decided."
 def list_cases(db: AppDb) -> list[schemas.CaseSummary]:
     # shortcut: a few queries per conversation; fine for one credit union's queue, batch them
     # into one query when the queue grows to thousands.
-    ids = db.scalars(select(Conversation.id)).all()
+    # Closed in the core means nothing is left for Luis to do there.
+    ids = db.scalars(select(Conversation.id).where(Conversation.status != "closed")).all()
     cases = [load_case(db, conversation_id) for conversation_id in ids]
     cases.sort(key=lambda case: case.received, reverse=True)
     return [summary(case) for case in cases]
