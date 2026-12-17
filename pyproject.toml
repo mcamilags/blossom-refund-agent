@@ -4,10 +4,12 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "fastapi>=0.168.2",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
     "sqlalchemy>=2.1.10",
     "strands-agents[anthropic]>=1.70.0",
+    "uvicorn>=0.58.0",
 ]
 
 [build-system]
@@ -21,6 +23,7 @@ packages = ["backend/api", "backend/agents", "backend/tools", "backend/db"]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.1",
     "mypy>=2.5.0",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",

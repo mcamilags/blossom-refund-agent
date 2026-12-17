@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # Every query gives up after this long instead of hanging a request.
     db_statement_timeout_ms: int = 5000
 
+    # Requests per minute per client IP. The screen polls every 400 ms while the agent runs.
+    api_requests_per_minute: int = 300
+
     # Which API serves the LLM steps: the Anthropic API (demo) or Amazon Bedrock (production).
     llm_provider: Literal["anthropic", "bedrock"] = "anthropic"
 

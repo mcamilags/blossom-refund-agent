@@ -13,13 +13,15 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
 from db.models import AgentRun
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from tools.bank_data import latest_member_message
+from tools.bank_data import Posting, SubAccountInfo, latest_member_message
 
 from agents.classifier import classify
 from agents.investigate import investigate
@@ -30,6 +32,7 @@ from agents.writer import WriterInput, write
 log = logging.getLogger(__name__)
 
 CRASHED = "The check didn't finish. Try again, or reply yourself."
+RESTARTED = "The check stopped when the app restarted. Try again."
 
 
 @dataclass
@@ -56,6 +59,12 @@ class FlowResult:
     drafts: dict[str, str] | None = None  # {"approve", "reject"}
     error: str | None = None  # why an LLM step failed, in plain words
     steps: list[Step] = field(default_factory=list)
+    # The evidence Luis can open, as the queries returned it. The refund uses fee's ids,
+    # so Luis approves exactly what he saw, even if the data changes afterwards.
+    fee: Posting | None = None
+    day: list[Posting] = field(default_factory=list)  # the fee's day, in posting order
+    refunds: list[Posting] = field(default_factory=list)  # fee refunds that count
+    sub_accounts: list[SubAccountInfo] = field(default_factory=list)
 
 
 OnStep = Callable[[list[Step]], None]
@@ -150,6 +159,10 @@ async def run_flow(
         amount=-found.fee.amount if found.fee else None,
         checks=verdict.checks,
         steps=steps,
+        fee=found.fee,
+        day=found.day,
+        refunds=found.refunds,
+        sub_accounts=found.sub_accounts,
     )
     if found.fee is None or verdict.kind == "manual":
         return evidence
@@ -191,15 +204,57 @@ async def run_case(
     classifier: StructuredAgent | None = None,
     writer: StructuredAgent | None = None,
 ) -> AgentRun:
+    """Start a run and execute it right away (see start_run and execute_run)."""
+    run, _ = start_run(app, conversation_id)
+    return await execute_run(read, app, run, classifier, writer)
+
+
+def start_run(app: Session, conversation_id: int) -> tuple[AgentRun, bool]:
+    """Create the conversation's running run, or return the one already going.
+
+    The database decides (unique index on running runs), so two clicks at the same moment
+    start one run. Returns (run, created).
+    """
+    run = AgentRun(conversation_id=conversation_id, status="running", steps=[])
+    app.add(run)
+    try:
+        app.commit()
+        return run, True
+    except IntegrityError:
+        app.rollback()
+    running = select(AgentRun).where(
+        AgentRun.conversation_id == conversation_id, AgentRun.status == "running"
+    )
+    return app.scalars(running).one(), False
+
+
+def fail_stale_runs(app: Session) -> int:
+    """At start-up, end runs a restart cut short, so they don't block their conversation."""
+    stale = app.scalars(select(AgentRun).where(AgentRun.status == "running")).all()
+    for run in stale:
+        run.status, run.error, run.finished_at = "failed", RESTARTED, datetime.now(UTC)
+        run.steps = [
+            {**step, "state": "failed"} if step["state"] == "running" else step
+            for step in run.steps
+        ]
+    app.commit()
+    return len(stale)
+
+
+async def execute_run(
+    read: Session,
+    app: Session,
+    run: AgentRun,
+    classifier: StructuredAgent | None = None,
+    writer: StructuredAgent | None = None,
+) -> AgentRun:
     """Run the flow and keep app.agent_runs up to date after every step.
 
     `read` is the agent's read-only session; `app` is the app's own, the only one that writes.
     Anything unexpected (a bug, the database going away) ends the run as "failed" with the
     steps done so far and a plain message, never a stack trace.
     """
-    run = AgentRun(conversation_id=conversation_id, status="running", steps=[])
-    app.add(run)
-    app.commit()
+    conversation_id = run.conversation_id
     seen: list[Step] = []
 
     def save_steps(steps: list[Step]) -> None:
@@ -234,9 +289,11 @@ async def run_case(
 
 
 def _jsonable(value: Any) -> Any:
-    """Decimals become strings, so money keeps its cents exactly in JSON."""
+    """Decimals become strings, so money keeps its cents exactly in JSON. Dates become ISO."""
     if isinstance(value, Decimal):
         return str(value)
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, dict):
         return {k: _jsonable(v) for k, v in value.items()}
     if isinstance(value, list):
