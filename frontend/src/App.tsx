@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useCase, useCases } from "./api/hooks";
 import { Conversation } from "./components/Conversation";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Inbox } from "./components/Inbox";
 import { SidePanel } from "./components/SidePanel";
 
@@ -61,20 +62,22 @@ export default function App() {
           />
         </aside>
 
-        {current.error ? (
-          <p className="p-6 text-ink-2">{current.error.message}</p>
-        ) : current.data ? (
-          <>
-            <main className="h-[520px] min-w-0 lg:h-auto lg:min-h-0">
-              <Conversation key={current.data.id} c={current.data} />
-            </main>
-            <aside className="min-h-0 border-t border-line bg-clay lg:overflow-y-auto lg:border-l lg:border-t-0">
-              <SidePanel c={current.data} />
-            </aside>
-          </>
-        ) : (
-          <div className="bg-white" />
-        )}
+        <ErrorBoundary key={selected}>
+          {current.error ? (
+            <p className="p-6 text-ink-2">{current.error.message}</p>
+          ) : current.data ? (
+            <>
+              <main className="h-[520px] min-w-0 lg:h-auto lg:min-h-0">
+                <Conversation key={current.data.id} c={current.data} />
+              </main>
+              <aside className="min-h-0 border-t border-line bg-clay lg:overflow-y-auto lg:border-l lg:border-t-0">
+                <SidePanel c={current.data} />
+              </aside>
+            </>
+          ) : (
+            <div className="bg-white" />
+          )}
+        </ErrorBoundary>
       </div>
     </div>
   );
