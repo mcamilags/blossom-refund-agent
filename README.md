@@ -58,6 +58,13 @@ Database tests use a separate `blossom_test` database rebuilt on every run. With
 
 Claude does three things only: Haiku 5.5 classifies the message, and Sonnet 5.5 quotes the policy rule and drafts the reply. Everything that touches money is Python code with tests. Both steps run through [Strands Agents](https://strandsagents.com) with no tools, so the model can only answer.
 
+**Policy RAG.** The policy is 7 short documents in [`backend/agents/policies/`](backend/agents/policies/). Each one has a single quotable rule; rule 2 is the brief's own example, word for word.
+- **Retrieve:** code picks the documents from the facts behind the verdict. For Ana's limit, that's the refund limit and what counts toward it.
+- **Augment:** only those documents reach Sonnet's prompt.
+- **Verify:** the quote has to match a retrieved rule word for word, or the case goes to manual review.
+
+Retrieval filters on metadata rather than embeddings. With 7 documents, the rule behind a money decision should be deterministic and tested. A vector index (pgvector, or Bedrock Knowledge Bases) is the next step once the corpus grows.
+
 **The demo runs on the Anthropic API.** Put your key in `.env`:
 
 ```bash

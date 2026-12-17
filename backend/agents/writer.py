@@ -16,12 +16,10 @@ from db.config import get_settings
 from pydantic import BaseModel, Field
 
 from agents.llm import LLMStepError, StepUsage, StructuredAgent, ask, make_agent, member_message
-from agents.policy import RULES, Rule, find_rule
+from agents.policy import Rule, find_rule, retrieve
 from agents.rules import MAX_REFUNDS_PER_YEAR, Verdict, amounts_mentioned, money
 
-_POLICY = "\n".join(f"- {rule.quote}" for rule in RULES)
-
-SYSTEM_PROMPT = f"""\
+SYSTEM_PROMPT = """\
 You write replies from a credit union to a member who asked about a fee. A staff member \
 reviews every reply before it is sent.
 
@@ -40,8 +38,9 @@ Start with "Hi," in English or "Hola," in Spanish, with no name. Be friendly, pl
 direct. No jargon, internal terms, codes or account numbers. The only dollar amount you may \
 write is the fee amount.
 
-Also copy, word for word, the one policy rule below that best explains the decision:
-{_POLICY}
+Also copy, word for word, the one quoted rule (the line starting with ">") from \
+<policy_documents> that best explains the decision. Use the rest of each document only to \
+explain it; never quote it or add rules of your own.
 """
 
 
@@ -74,18 +73,22 @@ def applicable_rules(verdict: Verdict) -> set[str]:
     failed = {check.key for check in verdict.checks if check.result == "fail"}
     keys = {"supervisor"} if verdict.needs_supervisor else set()
     if verdict.kind == "refund":
-        keys |= {"same_day_deposit", "refund_limit"}
+        keys |= {"same_day_deposit", "refund_limit", "posting_order"}
     elif verdict.kind == "exception":
-        keys |= {"refund_limit"}
+        keys |= {"refund_limit", "refund_count"}
     elif "order" in failed:
-        keys |= {"same_day_deposit", "courtesy_pay"}
+        keys |= {"same_day_deposit", "courtesy_pay", "posting_order"}
     elif "debt" in failed:
         keys |= {"good_standing"}
     return keys
 
 
+def _document(rule: Rule) -> str:
+    return f"## {rule.source}\n> {rule.quote}\n{rule.text}"
+
+
 def build_prompt(case: WriterInput) -> str:
-    """The case as structured facts, plus the member's message for tone."""
+    """The case as structured facts, the retrieved policy documents, and the member's message."""
     results = {check.key: check.result for check in case.verdict.checks}
     facts = {
         "language": "Spanish" if case.language == "es" else "English",
@@ -99,8 +102,10 @@ def build_prompt(case: WriterInput) -> str:
         "unpaid_balance": results.get("debt") == "fail",
         "needs_supervisor": case.verdict.needs_supervisor,
     }
-    return f"<case_facts>\n{json.dumps(facts, ensure_ascii=False)}\n</case_facts>\n" + (
-        member_message(case.body)
+    documents = "\n\n".join(_document(r) for r in retrieve(applicable_rules(case.verdict)))
+    return (
+        f"<case_facts>\n{json.dumps(facts, ensure_ascii=False)}\n</case_facts>\n"
+        f"<policy_documents>\n{documents}\n</policy_documents>\n" + member_message(case.body)
     )
 
 

@@ -59,6 +59,14 @@ def test_the_prompt_carries_structured_facts_not_the_ui_headline() -> None:
     assert "<member_message>" in prompt
 
 
+def test_the_prompt_carries_only_the_retrieved_policy_documents() -> None:
+    documents = build_prompt(CASE).split("<policy_documents>")[1].split("</policy_documents>")[0]
+    assert RULE in documents  # Ana is over the limit: the limit rule and what counts
+    assert "counts toward the limit" in documents
+    assert "same day would have covered" not in documents  # retrieved for refunds, not here
+    assert "Fee refund policy, section 2" in documents
+
+
 @pytest.mark.parametrize("reply", ["Hola, te devolvimos $500.", "Hola, tu sueldo de $1,400 llegó."])
 def test_a_draft_cannot_mention_another_amount(reply: str) -> None:
     with pytest.raises(LLMStepError, match="amount that isn't the fee"):
@@ -90,11 +98,19 @@ def verdict_with(
 
 
 def test_applicable_rules_follow_the_verdict() -> None:
-    assert applicable_rules(verdict_with("exception", ("limit",))) == {"refund_limit"}
-    assert applicable_rules(verdict_with("refund")) == {"same_day_deposit", "refund_limit"}
+    assert applicable_rules(verdict_with("exception", ("limit",))) == {
+        "refund_limit",
+        "refund_count",
+    }
+    assert applicable_rules(verdict_with("refund")) == {
+        "same_day_deposit",
+        "refund_limit",
+        "posting_order",
+    }
     assert applicable_rules(verdict_with("decline", ("order",))) == {
         "same_day_deposit",
         "courtesy_pay",
+        "posting_order",
     }
     assert applicable_rules(verdict_with("decline", ("debt",))) == {"good_standing"}
     assert "supervisor" in applicable_rules(verdict_with("refund", supervisor=True))
