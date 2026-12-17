@@ -64,6 +64,13 @@ export interface Decision {
   reply: string;
 }
 
+export interface HistoryItem {
+  at: string;
+  who: string; // "Luis" or "Assistant"
+  what: string; // plain words: "Approved a $35.00 refund and sent the reply"
+  why?: string;
+}
+
 export interface CaseDetail extends Omit<CaseSummary, "preview"> {
   message: { body: string; language: "en" | "es" };
   account?: { name: string; last4: string }; // where a refund would go
@@ -79,6 +86,7 @@ export interface CaseDetail extends Omit<CaseSummary, "preview"> {
   policy?: { quote: string; source: string };
   drafts?: { approve: string; reject: string };
   decision?: Decision;
+  history?: HistoryItem[]; // who did what and when, oldest first
 }
 
 export interface DecisionInput {

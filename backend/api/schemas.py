@@ -97,6 +97,13 @@ class Decision(Model):
     reply: str
 
 
+class HistoryItem(Model):
+    at: str
+    who: str
+    what: str
+    why: str | None = None
+
+
 class CaseDetail(Model):
     id: int
     member_name: str
@@ -118,6 +125,7 @@ class CaseDetail(Model):
     policy: Policy | None = None
     drafts: Drafts | None = None
     decision: Decision | None = None
+    history: list[HistoryItem] | None = None
 
 
 class DecisionInput(Model):

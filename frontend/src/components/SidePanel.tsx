@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useRunCase } from "../api/hooks";
 import type { CaseDetail, Check } from "../api/types";
-import { day, money } from "../lib/format";
+import { day, money, when } from "../lib/format";
 import { Chevron, ResultIcon } from "./Icons";
 import { StatusPill } from "./StatusLabel";
 
@@ -80,6 +80,24 @@ export function SidePanel({ c }: { c: CaseDetail }) {
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+      {c.history && (
+        <Card title="History">
+          <ol>
+            {c.history.map((h) => (
+              <li
+                key={h.at + h.what}
+                className="border-t border-line/70 px-4 py-2 first:border-t-0"
+              >
+                <span className="block">
+                  <span className="font-medium">{h.who}</span> · {h.what}
+                </span>
+                <span className="block text-[12.5px] text-ink-3 tabular">{when(h.at)}</span>
+                {h.why && <span className="block text-[12.5px] text-ink-3">{h.why}</span>}
+              </li>
+            ))}
+          </ol>
         </Card>
       )}
     </div>

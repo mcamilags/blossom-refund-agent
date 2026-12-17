@@ -81,7 +81,7 @@ async def _run_in_background(
 
 
 def load_case(db: Session, conversation_id: int) -> CaseRecord:
-    """Read one conversation, its member's name, latest message, latest run and decision."""
+    """One conversation: member name, latest message and run, decision and audit trail."""
     conversation = db.get(Conversation, conversation_id)
     if conversation is None:
         raise HTTPException(404, NOT_FOUND)
@@ -96,6 +96,11 @@ def load_case(db: Session, conversation_id: int) -> CaseRecord:
     decision = db.scalars(
         select(Decision).where(Decision.conversation_id == conversation_id)
     ).first()
+    history = db.scalars(
+        select(AuditEvent)
+        .where(AuditEvent.conversation_id == conversation_id)
+        .order_by(AuditEvent.at, AuditEvent.id)
+    ).all()
     return CaseRecord(
         id=conversation.id,
         subject=conversation.subject,
@@ -104,4 +109,5 @@ def load_case(db: Session, conversation_id: int) -> CaseRecord:
         received=message.sent_at if message else conversation.created_at,
         run=run,
         decision=decision,
+        history=list(history),
     )
