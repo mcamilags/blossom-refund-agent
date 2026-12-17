@@ -12,7 +12,7 @@ A case passes when:
 - a manual review gives the expected reason (an injection must be caught *as* an injection),
 - and a reply verdict comes with the quoted rule and both drafts.
 
-New messages are inserted in a transaction that is rolled back, so the database is left as it was. The script exits 1 if any case fails. The cases are in [`cases.py`](cases.py), and the scoring is tested in `tests/test_evals.py`.
+New messages are inserted in a transaction that is rolled back, so the database is left as it was. The script exits 1 if any case fails. The cases are in [`cases.py`](cases.py), and the scoring is tested in `tests/evals/test_evals.py`.
 
 ## Model per step: what it saves
 
