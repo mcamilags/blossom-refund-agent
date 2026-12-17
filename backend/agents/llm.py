@@ -12,6 +12,7 @@ from typing import Any, Protocol
 
 import anthropic
 from botocore.config import Config as BotocoreConfig
+from botocore.exceptions import ReadTimeoutError
 from db.config import Settings, get_settings
 from pydantic import BaseModel
 from strands import Agent
@@ -166,7 +167,8 @@ async def ask[Output: BaseModel](
             agent.invoke_async(prompt, structured_output_model=output),
             timeout=get_settings().llm_timeout_s,
         )
-    except TimeoutError as error:
+    except (TimeoutError, anthropic.APITimeoutError, ReadTimeoutError) as error:
+        # Our total limit, or the SDK giving up after its last attempt timed out.
         raise LLMStepError("The assistant took too long to answer.") from error
     except StructuredOutputException as error:
         raise LLMStepError("The assistant's answer wasn't in the expected format.") from error
