@@ -78,3 +78,11 @@ def agent_db(database_url: URL) -> Iterator[Engine]:
     engine = make_engine(url.render_as_string(hide_password=False))
     yield engine
     engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def seeded(app_db: Engine) -> dict[str, int]:
+    """Loads the sample data once per run. Returns the rows added per table."""
+    from db.seed import seed
+
+    return seed(app_db)

@@ -277,7 +277,7 @@ const seed: CaseDetail[] = [
     receivedAt: "2026-09-14T16:05:37",
     state: "ready",
     message: {
-      body: "Can you take off the overdraft charge? I got paid on Friday.",
+      body: "Can you take off the overdraft charge? I got paid that week.",
       language: "en",
     },
     account: { name: "Everyday Checking", last4: "1188" },
