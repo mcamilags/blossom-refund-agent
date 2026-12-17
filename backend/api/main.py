@@ -18,7 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
-from api import cases
+from api import cases, decisions
 from api.deps import AppDb, app_db
 from api.ratelimit import RateLimit
 
@@ -63,6 +63,7 @@ def create_app(requests_per_minute: int | None = None) -> FastAPI:
         return JSONResponse({"error": CRASH}, 500)
 
     app.include_router(cases.router)
+    app.include_router(decisions.router)
 
     @app.get("/health")
     def health(db: AppDb) -> JSONResponse:

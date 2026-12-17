@@ -4,9 +4,9 @@ Used as response models, so FastAPI checks every response against the contract. 
 camelCase on the wire; optional ones are left out when empty, like `undefined` in TypeScript.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
 CaseState = Literal["new", "running", "ready", "manual", "done"]
@@ -126,5 +126,7 @@ class DecisionInput(Model):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
     action: Action
-    reply: str = Field(min_length=1, max_length=MAX_REPLY)
+    reply: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_REPLY)
+    ]
     idempotency_key: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
